@@ -33,6 +33,8 @@ Giữ nguyên CP-SAT, thứ tự Stage3 và E01–E06, REPAIR R1–R8, cơ chế
 
 Context cân bằng Repair chuyển sang **V1 các tháng trước đã duyệt + V0 phần còn lại + biến tháng đang giải**. Các đổi ca V2 không đưa vào sổ công bằng. Cân bằng vẫn là mục tiêu mềm, không cam kết mọi người bằng nhau tuyệt đối. ADMIN và SHIFT không bị gộp thành một nhóm so sánh; dashboard còn tách quyền ca và mục tiêu công năm. Các mục tiêu phân bố loại ca, lễ, nghỉ và luân phiên hiện có vẫn được giữ nguyên; bản nâng cấp này không thêm trọng số ưu tiên mới.
 
+Với tháng dữ liệu cũ đã có lịch đang áp dụng khác V0 nhưng chưa được phân loại thành V1, REPAIR dùng **lịch đang áp dụng làm tham chiếu**, giữ nguyên V0 để đối chiếu. Đây không phải tự phê duyệt lịch cũ thành V1. Không được dùng V0 cũ để đổi ngược các ca/ngày đã bắt đầu. Nếu chủ động chọn một bản tham chiếu cũ xung đột phần đã bắt đầu của lịch đang áp dụng, API sẽ từ chối trước khi chạy. Yêu cầu bắt buộc mâu thuẫn với ô khóa, ca đã bắt đầu hoặc ngoài phạm vi sửa được báo rõ tên người, ngày và mã trước/sau, thay vì chỉ hiện `R1 INFEASIBLE`.
+
 Khi đổi ca, Validator kiểm tra toàn tháng theo snapshot chính sách của V1, các đăng ký cố định đang có, khóa ô và ca đã bắt đầu. Nếu có tháng sau đã phê duyệt/công bố, kiểm tra thêm toàn tháng sau với đuôi tháng vừa sửa. Gây lỗi biên sẽ bị từ chối; không tự sửa V1 tháng sau. Tháng sau chưa duyệt được đánh dấu cần kiểm tra lại biên. Phê duyệt luôn kiểm tra lại theo V2 tháng trước mới nhất.
 
 ## Schema và transaction

@@ -52,6 +52,7 @@ def register(app: FastAPI, service):
             state=row_dict(row)
             state['v1_status']='APPROVED' if row.approved_at else 'DRAFT'
             state['access_mode']='LOCAL_ONLY_NO_AUTHENTICATION'
+            state['repair_baseline_id'],state['repair_baseline_source']=b.repair_reference(s,require(s,m.PlanningMonth,month_id))
             if not (row.v0_id if kind=='V0' else row.v1_id) or (kind=='V2' and not row.approved_at):
                 return dict(lifecycle=state,calendar=None)
             data,prefs,codes,snap=b.frame(s,row,kind)

@@ -72,7 +72,7 @@ async function stats(){await run(async()=>{year.value=await api(`/business/years
    <button class="bs-button" @click="run(load)" :disabled="busy" title="Kiểm tra lại lịch và tải dữ liệu mới nhất">Kiểm tra</button>
    <button v-if="view?.calendar" class="bs-button" @click="stats">Thống kê năm</button>
    <a v-if="view?.calendar" :href="`/api/business/months/${monthId}/export?kind=${kind}`" class="bs-button" :aria-label="`Xuất Excel ${kind}`">Xuất Excel</a>
-   <button v-if="view&&!view.lifecycle.approved_at" class="bs-button bs-primary" @click="emit('repair',view.lifecycle.v1_id||view.lifecycle.v0_id)">Lập V1 / REPAIR</button>
+   <button v-if="view&&!view.lifecycle.approved_at" class="bs-button bs-primary" @click="emit('repair',view.lifecycle.repair_baseline_id||view.lifecycle.v1_id||view.lifecycle.v0_id)">Lập V1 / REPAIR</button>
    <button v-if="kind==='V1'&&view?.calendar&&!view.lifecycle.approved_at" class="bs-button bs-primary" @click="approvalOpen=!approvalOpen" :aria-expanded="approvalOpen">Phê duyệt V1</button>
    <button v-if="kind==='V2'&&view?.calendar" class="bs-button" :class="{'bs-primary':!selecting}" @click="selecting=!selecting;selected=[];preview=undefined" :aria-pressed="selecting">{{selecting?'Hủy đổi ca':'Đổi ca'}}</button>
   </div>

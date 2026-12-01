@@ -67,6 +67,15 @@ def approved_guard(s, month_id):
         raise Conflict('V1 đã phê duyệt và khóa. Chỉ đổi ca trên V2; không lập lại hoặc ghi đè V1.')
 
 
+def repair_reference(s, month):
+    """Legacy current schedules remain operational anchors, without guessing V1 approval."""
+    row=s.get(m.BusinessSchedule,month.id)
+    if row and row.v1_id:return row.v1_id,'V1_DRAFT'
+    if month.current_version_id and month.current_version_id!=month.baseline_version_id:
+        return month.current_version_id,'CURRENT_LEGACY'
+    return (row.v0_id if row else None) or month.baseline_version_id or month.current_version_id,'V0'
+
+
 def rejection_message(result):
     findings=result.get('findings',[])
     details='; '.join(f"{f['rule_id']} {f.get('day') or ''} ID {f.get('employee_id') or ''}: {f['message']}" for f in findings[:8])

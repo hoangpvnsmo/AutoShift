@@ -375,9 +375,8 @@ class Service:
                     raise Conflict('Lịch nền đã có yêu cầu mới chưa áp dụng. Dùng REPAIR để bảo toàn ổn định của lịch.')
             baseline = payload.baseline_version_id or (months[0].current_version_id if payload.mode in ('RESUME','REPAIR') else None)
             if payload.mode in ('RESUME','REPAIR'):
-                business=s.get(m.BusinessSchedule,months[0].id)
-                if business:
-                    baseline=payload.baseline_version_id or business.v1_id or business.v0_id or baseline
+                from .business import repair_reference
+                baseline=payload.baseline_version_id or repair_reference(s,months[0])[0] or baseline
             if payload.mode in ('RESUME','REPAIR') and baseline is None:
                 raise ValueError('Chế độ này cần một phiên bản tham chiếu đầy đủ mã.')
             if baseline and require(s, m.ScheduleVersion, baseline).month_id != months[0].id:
@@ -386,6 +385,18 @@ class Service:
             if payload.mode=='REPAIR':
                 if payload.as_of is None:
                     raise ValueError('REPAIR cần as_of có múi giờ.')
+                # Stability may reference a chosen draft, but elapsed assignments
+                # must agree with the actual applied schedule, never an older V0.
+                month=months[0]
+                if month.current_version_id and baseline!=month.current_version_id:
+                    anchor=codes_for(s,month.current_version_id);reference=codes_for(s,baseline)
+                    from .validation import shift_start
+                    freeze_data,_=load_month(s,month.id)
+                    mismatches=[(i,d,c,reference.get((i,d))) for (i,d),c in anchor.items()
+                                if c!=reference.get((i,d)) and min(shift_start(freeze_data,d,c),shift_start(freeze_data,d,reference.get((i,d))))<=payload.as_of]
+                    if mismatches:
+                        i,d,c,old=mismatches[0]
+                        raise Conflict(f'Lịch tham chiếu cũ khác lịch đang áp dụng tại ID {i}, {d}: {old} / {c}; ca/ngày đã bắt đầu. Chọn lịch đang áp dụng làm nền REPAIR, giữ nguyên V0.')
                 if any(r.day.year != months[0].year or r.day.month != months[0].month for r in selected):
                     raise Unsupported('REPAIR yêu cầu xuyên tháng chưa hỗ trợ mô hình liên kết. Không chạy và không lưu một phần.')
                 if any(r.status not in ('APPROVED','APPLIED','CANCELLED') for r in selected):

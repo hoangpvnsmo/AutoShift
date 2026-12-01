@@ -127,7 +127,9 @@ def execute(engine, job_id):
                 if r.codes is None:
                     with sessions.begin() as s:
                         j = require(s, m.SolverRun, job_id)
-                        j.status, j.result, j.finished_at = r.status, {'attempts': r.attempts, 'version_ids': []}, now()
+                        j.status, j.result, j.finished_at = r.status, {'attempts': r.attempts, 'version_ids': [],'diagnostic':r.proof}, now()
+                        if r.proof.get('message'):
+                            j.error=r.proof['message'];j.stage=r.proof['message'][:150]
                     return
                 if balance_repair:
                     from .cascade_model import CascadeFrame
