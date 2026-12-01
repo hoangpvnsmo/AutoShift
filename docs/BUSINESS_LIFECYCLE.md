@@ -8,11 +8,11 @@ Ngày nâng cấp: 01/12/2026. Branch: `feature/business-v0-v1-v2`.
 2. Chọn tháng trên đầu trang **Lịch trực**, xem V0. Khai báo CT, DT, BKD, OFF trong **Yêu cầu & nguyện vọng**, duyệt các yêu cầu cần áp dụng.
 3. Bấm **Lập V1 / REPAIR** trong khu lịch nghiệp vụ. Chọn các yêu cầu bắt buộc, ngân sách và thời điểm khóa ca đã bắt đầu. Chế độ này mặc định sửa riêng tháng, lấy V1 DRAFT hiện có hoặc V0 làm nền. Chạy lại nhiều lần vẫn là V1; các lần giải được lưu thành revisions kỹ thuật bên trong.
 4. Chọn **V1**, xem 9 hàng kiểm tra dưới lịch: số người, ĐĐPT, gối ca của ba ca. Bấm vào ô kiểm tra để xem yêu cầu/thực tế và người liên quan. Mở chi tiết Validator để xem lỗi nghỉ, chuỗi ca, quyền ca, đăng ký cố định. Lỗi cứng hoặc hard rule chưa kiểm tra đủ sẽ chặn phê duyệt.
-5. Ghi người phê duyệt, bấm **Phê duyệt V1 và tạo V2**. V1 và snapshot cấu hình được giữ nguyên. V2 được sao chép một lần trong cùng transaction. Duyệt lặp lại không sao chép đè V2.
+5. Bấm **Phê duyệt V1** trên thanh công cụ để mở phần nhập tên người phê duyệt, rồi bấm **Phê duyệt V1 và tạo V2**. V1 và snapshot cấu hình được giữ nguyên. V2 được sao chép một lần trong cùng transaction. Duyệt lặp lại không sao chép đè V2.
 6. Chọn **V2**, bấm **Đổi ca**, chọn ô của hai nhân sự. Cùng ngày tạo hai thay đổi; khác ngày trao đổi phân công của cả hai nhân sự ở cả hai ngày, tạo tối đa bốn thay đổi. Xem bảng trước/sau, khai người thực hiện, ghi lý do và xác nhận các bên đã đồng thuận.
 7. Bấm **Kiểm tra phương án**. Phương án hợp lệ mới có nút **Xác nhận đổi ca và lưu CSDL**. Backend kiểm tra lại trong transaction trước khi ghi; chỉ báo thành công sau commit. Không có bước lưu Excel riêng. Tải lại trang vẫn giữ kết quả.
 8. Trong **Lịch sử đổi ca**, có thể hoàn tác nếu các ô chưa bị thay đổi tiếp, có đồng thuận và phương án đảo vẫn qua Validator. Đây là một giao dịch mới có nhật ký, không xóa giao dịch cũ.
-9. Bấm **Thống kê năm** để xem từng chỉ tiêu: V0 cả năm, V1 đã duyệt, V0 chưa duyệt, dự báo, chênh lệch trong nhóm tương đương và min/max/trung bình. V2 chỉ có thống kê vận hành ở bảng tháng.
+9. Bấm **Thống kê năm** để mở cửa sổ riêng, xem từng chỉ tiêu: V0 cả năm, V1 đã duyệt, V0 chưa duyệt, dự báo, chênh lệch trong nhóm tương đương và min/max/trung bình. V2 chỉ có thống kê vận hành ở bảng tháng. Trên bảng tháng, bật **Thống kê chi tiết** để hiện các cột công và số ca bổ sung; mặc định giữ bốn cột Công/Ca 1/Ca 2/Ca 3 cho gọn.
 
 Phần **Solver / revisions** được thu gọn để truy xuất công cụ cũ, so sánh và các bản nháp kỹ thuật. Nút duyệt lịch dự kiến cũ không đồng nghĩa phê duyệt V1 theo luồng mới; dùng nút phê duyệt trong khu lịch nghiệp vụ để tạo V2.
 
