@@ -15,8 +15,9 @@ function focusFinding(f:any){
 }
 const edits=ref<Record<string,Code>>({}),editor=ref<{employeeId:number;day:string}>(),preview=ref<any>(),checking=ref(false),history=ref<any[]>([]),year=ref<any>(),metric=ref('total_shifts'),showYear=ref(false)
 const approvalOpen=ref(false),historyOpen=ref(false),group=ref(''),search=ref(''),overlay=ref(true),detailedStats=ref(false)
+const publishedView=ref(false)
 const draftAvailable=computed(()=>view.value?.calendar?.versions?.some((v:any)=>v.id===props.technicalVersion&&v.status==='DRAFT'))
-watch(kind,()=>{edits.value={};editor.value=undefined;approvalOpen.value=false;historyOpen.value=false})
+watch(kind,()=>{edits.value={};editor.value=undefined;approvalOpen.value=false;historyOpen.value=false;publishedView.value=false})
 const names:Record<string,string>={total_shifts:'Tổng ca',work:'Tổng công',shift_1:'Ca đêm',shift_2:'Ca sáng',shift_3:'Ca chiều',weekend:'Ca cuối tuần',holiday:'Ca lễ',overtime:'Công vượt',full_weekends:'Cuối tuần nghỉ trọn',admin_support:'Huy động HC'}
 const codes=computed<Record<string,Code>>(()=>Object.fromEntries((view.value?.calendar?.assignments??[]).map((a:any)=>[`${a.employee_id}|${a.day}`,a.code])))
 const changed=computed(()=>new Set(Object.keys(edits.value)))
@@ -25,17 +26,18 @@ async function run(fn:()=>Promise<void>){busy.value=true;error.value='';try{awai
 let loadGeneration=0
 async function load(){
  const generation=++loadGeneration,month=props.monthId,type=kind.value
- const [calendar,logs]=await Promise.all([api(`/business/months/${month}?kind=${type}`),api(`/business/months/${month}/swaps`)])
+ const published=type==='V1'&&publishedView.value?'&published=true':''
+ const [calendar,logs]=await Promise.all([api(`/business/months/${month}?kind=${type}${published}`),api(`/business/months/${month}/swaps`)])
  if(generation!==loadGeneration)return
  view.value=calendar;history.value=logs;preview.value=undefined;edits.value={};editor.value=undefined
 }
-watch(()=>[props.monthId,props.revision,kind.value],()=>run(load),{immediate:true})
+watch(()=>[props.monthId,props.revision,props.technicalVersion,kind.value,publishedView.value],()=>run(load),{immediate:true})
 function cell(employee:Employee,day:Day){
  if(kind.value==='V2'&&view.value?.lifecycle.approved_at){
   if(busy.value)return
   editor.value={employeeId:employee.id,day:day.date};return
  }
- if(view.value&&!view.value.lifecycle.approved_at&&kind.value!=='V2')emit('request',employee.id,day.date)
+ if(view.value&&!view.value.lifecycle.approved_at&&kind.value!=='V2'&&!publishedView.value)emit('request',employee.id,day.date)
 }
 function changeCode(employee:Employee,day:Day,code:Code){
  if(kind.value!=='V2'||busy.value)return
@@ -61,7 +63,8 @@ watch(changes,scheduleValidation,{deep:true,flush:'sync'})
 onUnmounted(()=>{clearTimeout(validationTimer);validationGeneration++})
 function discard(){edits.value={};editor.value=undefined;preview.value=undefined;error.value=''}
 async function save(){if(checking.value||!preview.value?.validation.valid||!changes.value.length)return;await run(async()=>{await post(`/business/months/${props.monthId}/swap`,payload());message.value='Đã lưu đổi ca vào CSDL.';await load();emit('refresh')})}
-async function approve(){await run(async()=>{await post(`/business/months/${props.monthId}/approve`,{revision:props.revision,actor:actor.value});kind.value='V2';message.value='Đã phê duyệt V1 và khởi tạo V2.';await load();emit('refresh')})}
+async function publishPreliminary(){await run(async()=>{await post(`/business/months/${props.monthId}/publish-preliminary`,{revision:props.revision});publishedView.value=true;message.value='Đã công bố V1 dự kiến để tham khảo. V1 vẫn được REPAIR; chưa tạo V2.';await load()})}
+async function approve(){await run(async()=>{await post(`/business/months/${props.monthId}/approve`,{revision:props.revision,actor:actor.value});kind.value='V2';message.value='Đã chốt V1 và khởi tạo V2.';await load();emit('refresh')})}
 async function adopt(){await run(async()=>{await post(`/business/months/${props.monthId}/draft`,{revision:props.revision,version_id:props.technicalVersion});kind.value='V1';await load();emit('refresh')})}
 async function undo(log:any){await run(async()=>{
  for(const c of log.changes)if(codes.value[`${c.employee_id}|${c.day}`]!==c.after)throw new Error('Ô đã đổi tiếp sau giao dịch này. Cần chọn phương án hoàn tác mới.')
@@ -76,36 +79,39 @@ async function stats(){await run(async()=>{year.value=await api(`/business/years
 <section ref="panelRef" class="business-panel" aria-label="Lịch nghiệp vụ V0 V1 V2" :aria-busy="busy">
  <header class="bs-toolbar">
   <div class="bs-heading"><strong>LỊCH TRỰC <span v-if="view?.calendar">· {{String(view.calendar.month.month).padStart(2,'0')}}/{{view.calendar.month.year}}</span></strong>
-   <select v-model="kind" aria-label="Loại lịch" class="bs-version"><option value="V0">V0 · Kế hoạch năm</option><option value="V1">V1 · Lịch chính thức</option><option value="V2">V2 · Lịch trực hiện hành</option></select>
-   <span class="bs-status" :class="{'is-approved':view?.lifecycle.approved_at}" :title="view?.lifecycle.approved_at?'V1 được duyệt bởi '+view.lifecycle.approved_by:'Lịch kế hoạch hoặc đang lập'">{{kind==='V0'?'Kế hoạch':kind==='V2'&&view?.lifecycle.approved_at?'Đang áp dụng':view?.lifecycle.approved_at?'Đã duyệt':'Bản nháp'}}</span>
+   <select v-model="kind" aria-label="Loại lịch" class="bs-version"><option value="V0">V0 · Kế hoạch năm</option><option value="V1">V1 · Lịch tháng</option><option value="V2">V2 · Lịch trực hiện hành</option></select>
+   <span class="bs-status" :class="{'is-approved':view?.lifecycle.approved_at}" :title="view?.lifecycle.approved_at?'V1 chốt bởi '+view.lifecycle.approved_by:'Công bố dự kiến vẫn cho phép REPAIR, chỉ chốt mới tạo V2'">{{kind==='V0'?'Kế hoạch':kind==='V2'&&view?.lifecycle.approved_at?'Đang áp dụng':view?.lifecycle.approved_at?'Đã chốt':publishedView||view?.lifecycle.v1_status==='PRELIMINARY'?'Dự kiến · Chưa chốt':'Đang lập'}}</span>
   </div>
   <div class="bs-actions">
    <button class="bs-button" @click="run(load)" :disabled="busy" title="Tải dữ liệu mới nhất">{{kind==='V2'?'Tải lại':'Kiểm tra'}}</button>
    <button v-if="view?.calendar" class="bs-button" @click="stats">Thống kê năm</button>
-   <a v-if="view?.calendar" :href="`/api/business/months/${monthId}/export?kind=${kind}`" class="bs-button" :aria-label="`Xuất Excel ${kind}`">Xuất Excel</a>
-   <button v-if="view&&!view.lifecycle.approved_at" class="bs-button bs-primary" @click="emit('repair',view.lifecycle.repair_baseline_id||view.lifecycle.v1_id||view.lifecycle.v0_id)">Lập V1 / REPAIR</button>
-   <button v-if="kind==='V1'&&view?.calendar&&!view.lifecycle.approved_at" class="bs-button bs-primary" @click="approvalOpen=!approvalOpen" :aria-expanded="approvalOpen">Phê duyệt V1</button>
+   <a v-if="view?.calendar" :href="`/api/business/months/${monthId}/export?kind=${kind}${kind==='V1'&&publishedView?'&published=true':''}`" class="bs-button" :aria-label="`Xuất Excel ${kind}`">Xuất Excel</a>
+   <button v-if="view&&!view.lifecycle.approved_at" class="bs-button bs-primary" @click="publishedView=false;emit('repair',view.lifecycle.repair_baseline_id||view.lifecycle.v1_id||view.lifecycle.v0_id)">Lập V1 / REPAIR</button>
+   <button v-if="kind==='V1'&&view?.calendar&&!view.lifecycle.approved_at&&!publishedView" class="bs-button" @click="publishPreliminary" :disabled="busy">{{view.lifecycle.preliminary_publication?'Công bố lại dự kiến':'Công bố dự kiến'}}</button>
+   <button v-if="kind==='V1'&&view?.calendar&&!view.lifecycle.approved_at&&(!publishedView||!view.lifecycle.preliminary_outdated)" class="bs-button bs-primary" @click="approvalOpen=!approvalOpen" :aria-expanded="approvalOpen">Chốt V1</button>
    <template v-if="kind==='V2'&&changes.length"><button class="bs-button" @click="discard" :disabled="busy">Hủy thay đổi</button><button class="bs-button bs-primary" @click="save" :disabled="busy||checking||!preview?.validation.valid">Lưu thay đổi ({{changes.length}})</button></template>
   </div>
  </header>
  <div v-if="view?.calendar" class="bs-filters">
+  <select v-if="kind==='V1'&&view.lifecycle.preliminary_publication" v-model="publishedView" aria-label="Bản V1 đang xem" style="width:185px"><option :value="false">V1 đang lập</option><option :value="true">V1 đã công bố dự kiến</option></select>
   <select v-model="group" aria-label="Lọc nhóm nhân sự"><option value="">Tất cả nhóm</option><option value="SHIFT">Nhân sự đi ca</option><option value="ADMIN">Hành chính</option></select>
   <input v-model="search" class="bs-search" aria-label="Tìm nhân sự" placeholder="Tìm ID, họ tên…" type="search"/>
-  <label v-if="!view.lifecycle.approved_at" class="bs-check"><input type="checkbox" v-model="overlay"/> Hiện yêu cầu</label>
+  <label v-if="!view.lifecycle.approved_at&&!publishedView" class="bs-check"><input type="checkbox" v-model="overlay"/> Hiện yêu cầu</label>
   <label class="bs-check"><input type="checkbox" v-model="detailedStats"/> Thống kê chi tiết</label>
   <span class="bs-legend"><span class="code-1">1 · Đêm</span><span class="code-2">2 · Sáng</span><span class="code-3">3 · Chiều</span><span>Trống = OFF</span></span>
  </div>
  <div v-if="approvalOpen" class="bs-inline-form">
   <label>Người phê duyệt <input v-model="actor" placeholder="Họ tên"/></label>
-  <span>Phê duyệt sẽ khóa V1 và khởi tạo V2.</span>
-  <button class="bs-button bs-primary" @click="approve" :disabled="busy||!actor.trim()">Phê duyệt V1 và tạo V2</button>
+  <span>Chốt chính thức sẽ khóa V1 và tạo V2 để anh em đổi ca.</span>
+  <button class="bs-button bs-primary" @click="approve" :disabled="busy||!actor.trim()">Chốt V1 và tạo V2</button>
   <button class="bs-button bs-quiet" @click="approvalOpen=false">Hủy</button>
  </div>
  <p v-if="kind==='V2'&&view?.calendar" class="bs-edit-hint">Bấm ô để sửa ca trực tiếp. Sửa đủ các ô của người đổi và người nhận; hệ thống tự kiểm tra. Hợp lệ mới lưu được.</p>
+ <p v-if="kind==='V1'&&view?.lifecycle.preliminary_publication&&!view.lifecycle.approved_at" class="bs-edit-hint">Bản dự kiến công bố {{stamp(view.lifecycle.preliminary_publication.published_at)}} · Chưa chốt, chưa mở V2.<span v-if="view.lifecycle.preliminary_outdated"> Có đầu vào hoặc bản lập mới chưa công bố lại.</span> Bạn vẫn có thể REPAIR trước khi chốt.</p>
  <p v-if="error" role="alert" class="bs-alert is-error">{{error}}</p><p v-if="message" role="status" class="bs-alert is-success">{{message}}<button class="bs-dismiss" aria-label="Đóng thông báo" @click="message=''">×</button></p>
  <p v-if="view?.lifecycle.boundary_dirty" class="bs-alert">Biên tháng đã thay đổi. Cần kiểm tra lại trước khi phê duyệt.</p>
  <template v-if="view?.calendar">
-  <ScheduleGrid :data="view.calendar" :overlay="overlay&&!view.lifecycle.approved_at" :group="group" :search="search" :edits="edits" :editor="kind==='V2'?editor:undefined" :changed="changed" :business-checks="preview?.validation.checks??view.checks" :metrics="detailedStats?(preview?.validation.metrics??view.metrics):undefined" @cell="cell" @code="changeCode"/>
+  <ScheduleGrid :data="view.calendar" :overlay="overlay&&!view.lifecycle.approved_at&&!publishedView" :group="group" :search="search" :edits="edits" :editor="kind==='V2'?editor:undefined" :changed="changed" :business-checks="preview?.validation.checks??view.checks" :metrics="detailedStats?(preview?.validation.metrics??view.metrics):undefined" @cell="cell" @code="changeCode"/>
   <div v-if="changes.length" class="bs-preview">
    <div class="bs-preview-heading" role="status"><strong>{{changes.length}} ô thay đổi · {{checking?'Đang tự kiểm tra…':preview?.validation.valid?'Hợp lệ, có thể lưu':'Chưa hợp lệ'}}</strong><span v-if="!checking&&preview?.validation.valid" class="bs-hint">Bấm “Lưu thay đổi” để cập nhật toàn bộ ô cùng lúc.</span></div>
    <div class="bs-change-list"><span v-for="c in changes" :key="`${c.employee_id}|${c.day}`"><strong>{{view.calendar.employees.find((e:any)=>e.id===c.employee_id)?.name}}</strong> · {{c.day}} <b class="bs-code-before">{{c.before}}</b><span aria-hidden="true">→</span><b :class="'bs-code-after code-'+c.code">{{c.code}}</b></span></div>
@@ -114,6 +120,7 @@ async function stats(){await run(async()=>{year.value=await api(`/business/years
   </div>
   <footer class="bs-footer"><span>{{view.calendar.employees.length}} nhân sự <span v-if="group||search">· Đang lọc</span> · {{view.findings?.length??0}} lỗi cứng</span><span v-if="view.lifecycle.approved_history_gaps?.length" class="bs-missing" :title="'Thiếu V1 đã duyệt: tháng '+view.lifecycle.approved_history_gaps.join(', ')">{{view.lifecycle.approved_history_gaps.length}} tháng chưa duyệt</span><span v-if="view.lifecycle.disabled_validation_rules?.includes('B_WORK_TIME')" class="bs-missing">B_WORK_TIME: OFF</span><span class="bs-updated" :title="stamp(view.lifecycle.updated_at)">Cập nhật {{stamp(view.lifecycle.updated_at)}}</span></footer>
   <div class="bs-details-row">
+   <details v-if="kind==='V1'&&view.lifecycle.publication_history?.length" class="bs-details"><summary>Lịch sử công bố dự kiến ({{view.lifecycle.publication_history.length}})</summary><div class="bs-history"><table class="data-table"><thead><tr><th>Thời gian công bố</th><th>Trạng thái</th><th></th></tr></thead><tbody><tr v-for="p in view.lifecycle.publication_history" :key="p.id"><td>{{stamp(p.published_at)}}</td><td>{{view.lifecycle.approved_at&&p.version_id===view.lifecycle.v1_id?'Bản đã chốt':'Bản tham khảo'}}</td><td><a class="bs-button" :href="`/api/versions/${p.version_id}/export`">Tải bản đã công bố</a></td></tr></tbody></table></div></details>
    <details class="bs-details"><summary>Chi tiết kiểm tra <span>({{view.findings?.length??0}})</span></summary><div class="bs-findings"><button class="bs-finding" v-for="(f,i) in view.findings" :key="i" @click="focusFinding(f)">{{f.rule_id}} · {{f.day}} · ID {{f.employee_id}} · {{f.message}}</button><p v-if="!view.findings?.length">Không có lỗi cứng từ Validator.</p></div></details>
    <details v-if="kind==='V2'" class="bs-details" @toggle="historyOpen=($event.target as HTMLDetailsElement).open"><summary>Lịch sử đổi ca <span>({{history.length}})</span></summary><div class="bs-history"><table class="data-table"><thead><tr><th>Thời gian</th><th>Người thực hiện</th><th>Nội dung</th><th></th></tr></thead><tbody><tr v-for="log in history" :key="log.id"><td>{{stamp(log.created_at)}}</td><td>{{log.actor}}</td><td>{{log.reason}}<div v-for="c in log.changes" :key="`${c.employee_id}|${c.day}`">#{{c.employee_id}} · {{c.day}} · {{c.before}} → {{c.after}}</div></td><td><button class="bs-button" @click="undo(log)" :disabled="busy||changes.length>0">Hoàn tác có kiểm tra</button></td></tr></tbody></table><p v-if="!history.length" class="bs-hint">Chưa có giao dịch đổi ca.</p></div></details>
    <details class="bs-details bs-info"><summary>Thông tin lịch</summary><div><p v-if="view.lifecycle">V1: {{view.lifecycle.v1_status}} · V2 revision {{view.lifecycle.revision}}<span v-if="view.lifecycle.approved_at"> · Duyệt bởi {{view.lifecycle.approved_by}} lúc {{stamp(view.lifecycle.approved_at)}}</span></p><p v-if="view.lifecycle.approved_history_gaps?.length">Thiếu V1 đã phê duyệt ở các tháng {{view.lifecycle.approved_history_gaps.join(', ')}}. Chưa tính các tháng này là lịch sử công bằng chính thức.</p><p>Chế độ nội bộ localhost; chưa có đăng nhập, phân quyền nhiều người dùng. Tên người thực hiện và đồng thuận được khai báo.</p><button v-if="draftAvailable&&!view.lifecycle.approved_at" class="bs-button" @click="adopt">Chọn bản nháp đang xem làm V1</button></div></details>

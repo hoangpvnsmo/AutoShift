@@ -9,7 +9,7 @@ from . import business as b, models as m
 from .db import bump, revision, audit
 from .repository import require
 from .services import row_dict
-from .schemas import CellEdit
+from .schemas import CellEdit,Revision
 from .domain import Conflict, deserialize
 
 
@@ -35,37 +35,46 @@ class Draft(BaseModel):
 
 def register(app: FastAPI, service):
     @app.get('/api/business/months/{month_id}/export')
-    def export(month_id:int,kind:Literal['V0','V1','V2']='V0'):
+    def export(month_id:int,kind:Literal['V0','V1','V2']='V0',published:bool=False):
         from fastapi.responses import FileResponse
         from core.reporting.excel_report import write_full_report
         from validator.quality import validate_quality
         from .db import ROOT
         from uuid import uuid4
         with service.sessions.begin() as s:
-            data,prefs,codes,snap=b.frame(s,b.lifecycle(s,month_id),kind)
+            from .publications import selected_version
+            row=b.lifecycle(s,month_id)
+            data,prefs,codes,snap=b.frame(s,row,kind,version_id=selected_version(s,row,kind,published))
             path=ROOT/'artifacts'/'business_exports'/f'AutoShift_{data.year}_{data.month}_{kind}_{uuid4().hex}.xlsx'
             path.parent.mkdir(parents=True,exist_ok=True)
             write_full_report(path,data,codes,validate_quality(data,codes,prefs=prefs,work_policy=snap.work_policy))
         return FileResponse(path,filename=f'AutoShift_{data.year}_{data.month}_{kind}.xlsx')
 
     @app.get('/api/business/months/{month_id}')
-    def calendar(month_id:int, kind:Literal['V0','V1','V2']='V0'):
+    def calendar(month_id:int, kind:Literal['V0','V1','V2']='V0',published:bool=False):
         with service.sessions.begin() as s:
             row=b.lifecycle(s,month_id)
             state=row_dict(row)
-            state['v1_status']='APPROVED' if row.approved_at else 'DRAFT'
+            from .publications import latest,selected_version
+            publication=latest(s,month_id)
+            state['preliminary_publication']=row_dict(publication) if publication else None
+            state['preliminary_outdated']=bool(publication and (publication.version_id!=row.v1_id or (not row.approved_at and publication.input_revision!=revision(s))))
+            state['publication_history']=[row_dict(p) for p in s.scalars(select(m.V1Publication).where(m.V1Publication.month_id==month_id).order_by(m.V1Publication.published_at.desc()))]
+            state['v1_status']='APPROVED' if row.approved_at else 'PRELIMINARY' if publication and not state['preliminary_outdated'] else 'DRAFT'
             state['access_mode']='LOCAL_ONLY_NO_AUTHENTICATION'
             state['repair_baseline_id'],state['repair_baseline_source']=b.repair_reference(s,require(s,m.PlanningMonth,month_id))
             if not (row.v0_id if kind=='V0' else row.v1_id) or (kind=='V2' and not row.approved_at):
                 return dict(lifecycle=state,calendar=None)
-            data,prefs,codes,snap=b.frame(s,row,kind)
+            vid=selected_version(s,row,kind,published)
+            state['view_version_id']=vid
+            state['is_published_view']=kind=='V1' and published
+            data,prefs,codes,snap=b.frame(s,row,kind,version_id=vid)
             state['disabled_validation_rules']=['B_WORK_TIME'] if data.rules.get('validate_nonshift_work_time') is False else []
             prior_months=s.scalars(select(m.PlanningMonth).where(m.PlanningMonth.year==data.year,m.PlanningMonth.month<data.month)).all()
             approved_prior={x.month for x in prior_months if (s.get(m.BusinessSchedule,x.id) and s.get(m.BusinessSchedule,x.id).approved_at)}
             state['approved_history_gaps']=sorted(set(range(1,data.month))-approved_prior)
             state['boundary_history_days']=b.hard_history_days(data)
             result=b.check_grid(data,codes,prefs,snap.work_policy)
-            vid=row.v0_id if kind=='V0' else row.v1_id
             base=service.calendar(month_id,vid)
             base['assignments']=[dict(employee_id=i,day=str(d),code=c) for (i,d),c in codes.items()]
             base['validation']=result['report']
@@ -89,6 +98,11 @@ def register(app: FastAPI, service):
 
     @app.post('/api/business/months/{month_id}/approve')
     def approve(month_id:int,payload:Approval): return b.approve(service,month_id,payload)
+
+    @app.post('/api/business/months/{month_id}/publish-preliminary')
+    def publish_preliminary(month_id:int,payload:Revision):
+        from .publications import publish
+        return publish(service,month_id,payload)
 
     @app.post('/api/business/months/{month_id}/swap-preview')
     def preview(month_id:int,payload:Swap): return b.swap(service,month_id,payload)

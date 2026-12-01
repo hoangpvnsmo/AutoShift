@@ -303,3 +303,14 @@ class SwapLog(Base):
     before_revision: Mapped[int] = mapped_column(Integer)
     after_revision: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class V1Publication(Base):
+    """An immutable provisional release; publishing does not approve V1 or create V2."""
+    __tablename__ = 'v1_publications'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    month_id: Mapped[int] = mapped_column(ForeignKey('planning_months.id'), index=True)
+    version_id: Mapped[str] = mapped_column(ForeignKey('schedule_versions.id'))
+    input_revision: Mapped[int] = mapped_column(Integer)
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (UniqueConstraint('month_id','version_id'),)

@@ -92,8 +92,8 @@ def draft_saved(s, version):
     row.updated_at = now()
 
 
-def frame(s, row, kind):
-    vid = row.v0_id if kind == 'V0' else row.v1_id
+def frame(s, row, kind, *, version_id=None):
+    vid = version_id or (row.v0_id if kind == 'V0' else row.v1_id)
     if not vid or (kind == 'V2' and not row.approved_at):
         raise ValueError(f'Chưa có lịch {kind}.')
     version = require(s, m.ScheduleVersion, vid)

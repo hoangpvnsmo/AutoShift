@@ -8,13 +8,13 @@ Ngày nâng cấp: 01/12/2026. Branch: `feature/business-v0-v1-v2`.
 2. Chọn tháng trên đầu trang **Lịch trực**, xem V0 hoặc V1 DRAFT. Bấm ô nhân sự/ngày để mở khai báo CT, DT, BKD, OFF; nhân sự và ngày được điền sẵn. Nếu ô đã có yêu cầu, biểu mẫu hiển thị yêu cầu cũ và thông báo thay thế có lưu lịch sử. Chọn trạng thái **Đã duyệt, chờ áp dụng** rồi lưu để đưa vào REPAIR. Cũng có thể nhập hàng loạt trong **Yêu cầu & nguyện vọng**.
 3. Bấm **Lập V1 / REPAIR** trong khu lịch nghiệp vụ. Chọn các yêu cầu bắt buộc, ngân sách và thời điểm khóa ca đã bắt đầu. Chế độ này mặc định sửa riêng tháng, lấy V1 DRAFT hiện có hoặc V0 làm nền. Chạy lại nhiều lần vẫn là V1; các lần giải được lưu thành revisions kỹ thuật bên trong.
 4. Chọn **V1**, xem 9 hàng kiểm tra dưới lịch: số người, ĐĐPT, gối ca của ba ca. Bấm vào ô kiểm tra để xem yêu cầu/thực tế và người liên quan. Mở chi tiết Validator để xem lỗi nghỉ, chuỗi ca, quyền ca, đăng ký cố định. Lỗi cứng hoặc hard rule chưa kiểm tra đủ sẽ chặn phê duyệt.
-5. Bấm **Phê duyệt V1** trên thanh công cụ để mở phần nhập tên người phê duyệt, rồi bấm **Phê duyệt V1 và tạo V2**. V1 và snapshot cấu hình được giữ nguyên. V2 được sao chép một lần trong cùng transaction. Duyệt lặp lại không sao chép đè V2.
+5. **Công bố tham khảo và chốt chính thức là hai thao tác riêng.** Ví dụ ngày 20, bấm **Công bố dự kiến** để anh em tham khảo. V1 vẫn đang lập; chưa khóa và chưa tạo V2. Đến ngày 29, có yêu cầu mới thì tiếp tục REPAIR trên V1 gần nhất, sau đó **Công bố lại dự kiến** nếu cần. Cuối cùng bấm **Chốt V1**, ghi người phê duyệt, rồi **Chốt V1 và tạo V2**. Chỉ lúc này V1 mới khóa và V2 mới được sao chép một lần. Chốt lặp lại không sao chép đè V2. Ngày 20/29 chỉ là ví dụ vận hành, không phải ngày cứng trong chương trình.
 6. Chọn **V2**, bấm trực tiếp ô muốn đổi, chọn ca 1/2/3 hoặc OFF. Sửa các ô của cả người đổi và người nhận; đổi khác ngày thì sửa đủ các ô liên quan ở cả hai ngày. Ô đã sửa được đánh dấu, bảng hiển thị ngay phân công dự kiến. Không cần bật chế độ đổi ca, nhập lý do hoặc nhập tên người thực hiện.
 7. Hệ thống **tự kiểm tra** sau mỗi lần sửa. Trong lúc mới sửa một phần, có thể báo thiếu/thừa người; tiếp tục sửa đủ các ô còn lại. Nút **Lưu thay đổi** chỉ bật khi cả phương án hợp lệ: đủ định biên (hiện tại 3 người/ca), đủ phụ trách, gối ca, quyền ca, giới hạn chuỗi trực (hiện tại 5), ca đêm, nghỉ giữa ca và các hard rules còn bật. Bấm lưu một lần để cập nhật toàn bộ ô trong một transaction; backend kiểm tra lại trước khi ghi. **Hủy thay đổi** bỏ phần đang sửa trên giao diện. Không tự lưu các bước trung gian làm thiếu người; tải lại sau khi lưu vẫn giữ kết quả.
 8. Trong **Lịch sử đổi ca**, có thể hoàn tác nếu các ô chưa bị thay đổi tiếp và phương án đảo vẫn qua Validator. Đây là một giao dịch mới có nhật ký, không xóa giao dịch cũ. Khi chưa lưu phần đang sửa, nút hoàn tác lịch sử bị khóa để không trộn hai giao dịch.
 9. Bấm **Thống kê năm** để mở cửa sổ riêng, xem từng chỉ tiêu: V0 cả năm, V1 đã duyệt, V0 chưa duyệt, dự báo, chênh lệch trong nhóm tương đương và min/max/trung bình. V2 chỉ có thống kê vận hành ở bảng tháng. Trên bảng tháng, bật **Thống kê chi tiết** để hiện các cột công và số ca bổ sung; mặc định giữ bốn cột Công/Ca 1/Ca 2/Ca 3 cho gọn.
 
-Phần **Solver / revisions** được thu gọn để truy xuất công cụ cũ, so sánh và các bản nháp kỹ thuật. Nút duyệt lịch dự kiến cũ không đồng nghĩa phê duyệt V1 theo luồng mới; dùng nút phê duyệt trong khu lịch nghiệp vụ để tạo V2.
+Khi xem V1, chọn **V1 đang lập** hoặc **V1 đã công bố dự kiến**. Bản tham khảo đã công bố được giữ nguyên trong khi người quản lý sửa bản đang lập. Sau khi REPAIR, chương trình báo có cập nhật chưa công bố lại. **Lịch sử công bố dự kiến** lưu các lần công bố và cho tải Excel của từng bản. Công bố dự kiến không được tính là V1 đã chốt trong sổ công bằng năm. Phần **Solver / revisions** được thu gọn để truy xuất công cụ cũ và so sánh; các nút công bố/xác nhận kỹ thuật cũ đã được bỏ khỏi bảng này để tránh nhầm với chốt V1.
 
 ## Hai nguồn lịch sử
 
@@ -63,6 +63,7 @@ erDiagram
 | GET | `/api/business/months/{id}?kind=V0\|V1\|V2` | Lịch, trạng thái, metrics, 9 hàng check, lỗi Validator |
 | POST | `/api/business/months/{id}/draft` | Chọn một bản DRAFT hợp lệ làm V1 |
 | POST | `/api/business/months/{id}/approve` | Khóa V1 và tạo V2 nguyên tử, idempotent |
+| POST | `/api/business/months/{id}/publish-preliminary` | Công bố V1 tham khảo, vẫn cho phép REPAIR; không tạo V2 |
 | POST | `/api/business/months/{id}/swap-preview` | Kiểm tra change set, không ghi lịch |
 | POST | `/api/business/months/{id}/swap` | Validate lại, ghi lịch và nhật ký nguyên tử |
 | GET | `/api/business/months/{id}/swaps` | Lịch sử đổi ca |
@@ -76,6 +77,8 @@ Ví dụ body đổi ca:
 ```
 
 Phê duyệt nhận `{revision, actor}`. Đổi trực tiếp dùng `direct_edit: true`, không bắt buộc lý do hoặc danh tính/đồng thuận nhập tay. Nhật ký ghi rõ nguồn **Nội bộ (chưa xác thực)** và không tự gán rằng các bên đã xác nhận đồng thuận. API kiểu cũ (`direct_edit: false`) vẫn kiểm tra danh sách đồng thuận như trước. Hệ thống chưa có xác thực hoặc phân quyền admin/approver/employee/viewer cho nhiều người dùng.
+
+Công bố dự kiến nhận `{revision}` và chỉ tạo bản ghi `v1_publications` tham chiếu bản nháp bất biến. Không tăng revision đầu vào chỉ vì công bố metadata, vì thao tác đó không thay đổi yêu cầu hoặc phân công. Truy vấn `?kind=V1&published=true` và xuất Excel với cùng tham số lấy đúng bản đã công bố. Migration `0004` bổ sung bảng công bố và giữ nguyên khóa V1 sau khi chốt. Không có cơ chế mở lại V1 đã chốt hoặc tự xóa/ghép lại V2 trong luồng này.
 
 ## Migration và Windows / VS Code
 

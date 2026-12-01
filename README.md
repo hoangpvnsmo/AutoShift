@@ -3,7 +3,7 @@
 Ứng dụng web nội bộ quản lý kế hoạch năm, REPAIR tháng và đổi ca. Engine gốc và Independent Validator được giữ nguyên. Hướng dẫn đầy đủ: [Vận hành V0/V1/V2](docs/BUSINESS_LIFECYCLE.md).
 
 - **V0**: kế hoạch năm đã xác nhận, làm nền cho lịch tháng.
-- **V1**: bản tháng DRAFT từ REPAIR; phê duyệt sẽ khóa V1 và tạo V2 trong cùng transaction.
+- **V1**: lịch tháng có thể công bố dự kiến để tham khảo và tiếp tục REPAIR nhiều lần; **chốt V1** mới khóa lịch và tạo V2 trong cùng transaction.
 - **V2**: lịch vận hành cho phép đổi ca hợp lệ, lưu trực tiếp vào SQLite và có nhật ký. V2 không tham gia thống kê công bằng năm.
 - Công bằng: V1 đã duyệt + dự báo V0 chưa duyệt. Biên tháng: đuôi V2 tháng trước; mặc định 5 ngày theo hard rules. Cửa sổ chất lượng E05 có thể cần thêm dữ liệu.
 
