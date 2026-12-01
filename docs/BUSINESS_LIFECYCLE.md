@@ -9,9 +9,9 @@ Ngày nâng cấp: 01/12/2026. Branch: `feature/business-v0-v1-v2`.
 3. Bấm **Lập V1 / REPAIR** trong khu lịch nghiệp vụ. Chọn các yêu cầu bắt buộc, ngân sách và thời điểm khóa ca đã bắt đầu. Chế độ này mặc định sửa riêng tháng, lấy V1 DRAFT hiện có hoặc V0 làm nền. Chạy lại nhiều lần vẫn là V1; các lần giải được lưu thành revisions kỹ thuật bên trong.
 4. Chọn **V1**, xem 9 hàng kiểm tra dưới lịch: số người, ĐĐPT, gối ca của ba ca. Bấm vào ô kiểm tra để xem yêu cầu/thực tế và người liên quan. Mở chi tiết Validator để xem lỗi nghỉ, chuỗi ca, quyền ca, đăng ký cố định. Lỗi cứng hoặc hard rule chưa kiểm tra đủ sẽ chặn phê duyệt.
 5. Bấm **Phê duyệt V1** trên thanh công cụ để mở phần nhập tên người phê duyệt, rồi bấm **Phê duyệt V1 và tạo V2**. V1 và snapshot cấu hình được giữ nguyên. V2 được sao chép một lần trong cùng transaction. Duyệt lặp lại không sao chép đè V2.
-6. Chọn **V2**, bấm **Đổi ca**, chọn ô của hai nhân sự. Cùng ngày tạo hai thay đổi; khác ngày trao đổi phân công của cả hai nhân sự ở cả hai ngày, tạo tối đa bốn thay đổi. Xem bảng trước/sau, khai người thực hiện, ghi lý do và xác nhận các bên đã đồng thuận.
-7. Bấm **Kiểm tra phương án**. Phương án hợp lệ mới có nút **Xác nhận đổi ca và lưu CSDL**. Backend kiểm tra lại trong transaction trước khi ghi; chỉ báo thành công sau commit. Không có bước lưu Excel riêng. Tải lại trang vẫn giữ kết quả.
-8. Trong **Lịch sử đổi ca**, có thể hoàn tác nếu các ô chưa bị thay đổi tiếp, có đồng thuận và phương án đảo vẫn qua Validator. Đây là một giao dịch mới có nhật ký, không xóa giao dịch cũ.
+6. Chọn **V2**, bấm trực tiếp ô muốn đổi, chọn ca 1/2/3 hoặc OFF. Sửa các ô của cả người đổi và người nhận; đổi khác ngày thì sửa đủ các ô liên quan ở cả hai ngày. Ô đã sửa được đánh dấu, bảng hiển thị ngay phân công dự kiến. Không cần bật chế độ đổi ca, nhập lý do hoặc nhập tên người thực hiện.
+7. Hệ thống **tự kiểm tra** sau mỗi lần sửa. Trong lúc mới sửa một phần, có thể báo thiếu/thừa người; tiếp tục sửa đủ các ô còn lại. Nút **Lưu thay đổi** chỉ bật khi cả phương án hợp lệ: đủ định biên (hiện tại 3 người/ca), đủ phụ trách, gối ca, quyền ca, giới hạn chuỗi trực (hiện tại 5), ca đêm, nghỉ giữa ca và các hard rules còn bật. Bấm lưu một lần để cập nhật toàn bộ ô trong một transaction; backend kiểm tra lại trước khi ghi. **Hủy thay đổi** bỏ phần đang sửa trên giao diện. Không tự lưu các bước trung gian làm thiếu người; tải lại sau khi lưu vẫn giữ kết quả.
+8. Trong **Lịch sử đổi ca**, có thể hoàn tác nếu các ô chưa bị thay đổi tiếp và phương án đảo vẫn qua Validator. Đây là một giao dịch mới có nhật ký, không xóa giao dịch cũ. Khi chưa lưu phần đang sửa, nút hoàn tác lịch sử bị khóa để không trộn hai giao dịch.
 9. Bấm **Thống kê năm** để mở cửa sổ riêng, xem từng chỉ tiêu: V0 cả năm, V1 đã duyệt, V0 chưa duyệt, dự báo, chênh lệch trong nhóm tương đương và min/max/trung bình. V2 chỉ có thống kê vận hành ở bảng tháng. Trên bảng tháng, bật **Thống kê chi tiết** để hiện các cột công và số ca bổ sung; mặc định giữ bốn cột Công/Ca 1/Ca 2/Ca 3 cho gọn.
 
 Phần **Solver / revisions** được thu gọn để truy xuất công cụ cũ, so sánh và các bản nháp kỹ thuật. Nút duyệt lịch dự kiến cũ không đồng nghĩa phê duyệt V1 theo luồng mới; dùng nút phê duyệt trong khu lịch nghiệp vụ để tạo V2.
@@ -72,10 +72,10 @@ erDiagram
 Ví dụ body đổi ca:
 
 ```json
-{"revision":12,"operational_revision":3,"actor":"Họ tên","consent":[7,10],"reason":"Việc cá nhân","edits":[{"employee_id":7,"day":"2028-01-15","code":"2"},{"employee_id":10,"day":"2028-01-15","code":"1"}]}
+{"revision":12,"operational_revision":3,"direct_edit":true,"edits":[{"employee_id":7,"day":"2028-01-15","code":"2"},{"employee_id":10,"day":"2028-01-15","code":"1"}]}
 ```
 
-Phê duyệt nhận `{revision, actor}`. Danh tính và đồng thuận trong API hiện là khai báo nội bộ, không phải xác thực. Không coi việc điền họ tên là đã triển khai phân quyền admin/approver/employee/viewer.
+Phê duyệt nhận `{revision, actor}`. Đổi trực tiếp dùng `direct_edit: true`, không bắt buộc lý do hoặc danh tính/đồng thuận nhập tay. Nhật ký ghi rõ nguồn **Nội bộ (chưa xác thực)** và không tự gán rằng các bên đã xác nhận đồng thuận. API kiểu cũ (`direct_edit: false`) vẫn kiểm tra danh sách đồng thuận như trước. Hệ thống chưa có xác thực hoặc phân quyền admin/approver/employee/viewer cho nhiều người dùng.
 
 ## Migration và Windows / VS Code
 

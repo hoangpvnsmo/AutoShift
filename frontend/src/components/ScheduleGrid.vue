@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
 import type {CalendarData,Employee,Day,Code} from '../types'
-const props=defineProps<{data:CalendarData;overlay:boolean;group:string;search:string;edits:Record<string,Code>;changed?:Set<string>;affectedOnly?:boolean;reference?:Record<string,Code>;businessChecks?:any[];metrics?:Record<string,any>}>()
-const emit=defineEmits<{cell:[employee:Employee,day:Day]}>()
+const props=defineProps<{data:CalendarData;overlay:boolean;group:string;search:string;edits:Record<string,Code>;changed?:Set<string>;affectedOnly?:boolean;reference?:Record<string,Code>;businessChecks?:any[];metrics?:Record<string,any>;editor?:{employeeId:number;day:string}}>()
+const emit=defineEmits<{cell:[employee:Employee,day:Day];code:[employee:Employee,day:Day,code:Code]}>()
 const key=(i:number,d:string)=>`${i}|${d}`
 const cells=computed(()=>Object.fromEntries(props.data.assignments.map(a=>[key(a.employee_id,a.day),a.code])))
 const requests=computed(()=>Object.fromEntries(props.data.requests.filter(r=>r.status!=='APPLIED').map(r=>[key(r.employee_id,r.day),r])))
@@ -15,6 +15,7 @@ const count=(d:string,s:number)=>props.data.employees.filter(e=>code(e.id,d)===S
 const leaders=(d:string,s:number)=>props.data.employees.filter(e=>e.is_leader&&code(e.id,d)===String(s)).length
 const demand=(d:string,s:number)=>props.data.demands.find(v=>v.day===d&&v.shift===s)?.count??0
 const detail=ref<any>()
+const vCellFocus={mounted:(el:HTMLSelectElement)=>el.focus()}
 const extraStats=['total_shifts','CT','DT','BKD','OFF','T','target','overtime','weekend','holiday']
 const extraLabels=['Tổng ca','CT','ĐT','BKD','OFF','HC','Công chuẩn','Vượt','Cuối tuần','Lễ']
 </script>
@@ -26,7 +27,8 @@ const extraLabels=['Tổng ca','CT','ĐT','BKD','OFF','HC','Công chuẩn','Vư�
  <tr v-if="index===0||e.group!==people[index-1]?.group" class="group-row"><td :colspan="days.length+6+(metrics?extraStats.length:0)">{{e.group==='SHIFT'?'NHÂN SỰ ĐI CA':'HÀNH CHÍNH'}} · {{people.filter(p=>p.group===e.group).length}} người</td></tr>
  <tr><th class="id-col">{{e.id}}</th><th class="name-col" :title="e.name"><span v-if="e.is_leader" class="leader">★ </span>{{e.name}}</th>
  <td v-for="d in days" :key="d.date" :data-employee="e.id" :data-day="d.date" :class="['code-cell','code-'+(code(e.id,d.date)??'UNSET'),{weekend:d.weekday>=5,pending:overlay&&requests[key(e.id,d.date)],changed:changed?.has(key(e.id,d.date)),edited:edits[key(e.id,d.date)]}]" :title="`${e.name} · ${d.date} · ${code(e.id,d.date)??'Chưa xếp lịch'}${requests[key(e.id,d.date)]?' · Yêu cầu '+requests[key(e.id,d.date)].code+' '+requests[key(e.id,d.date)].status:''}`" tabindex="0" @click="emit('cell',e,d)" @keydown.enter="emit('cell',e,d)">
- <span class="original-code">{{code(e.id,d.date)==='OFF'?'':code(e.id,d.date)??'·'}}</span>
+ <select v-if="editor?.employeeId===e.id&&editor.day===d.date" class="inline-code-editor" :aria-label="`Ca trực ${e.name} ${d.date}`" :value="code(e.id,d.date)" v-cell-focus @click.stop @keydown.stop @change="emit('code',e,d,($event.target as HTMLSelectElement).value as Code)"><option v-for="s in e.allowed_shifts" :key="s" :value="String(s)">{{s}}</option><option value="OFF">OFF</option><option v-if="code(e.id,d.date)&&!['1','2','3','OFF'].includes(code(e.id,d.date))" :value="code(e.id,d.date)">{{code(e.id,d.date)}}</option></select>
+ <span v-else class="original-code">{{code(e.id,d.date)==='OFF'?'':code(e.id,d.date)??'·'}}</span>
  <small v-if="reference&&reference[key(e.id,d.date)]!==code(e.id,d.date)" class="previous-code">cũ {{reference[key(e.id,d.date)]==='OFF'?'OFF':reference[key(e.id,d.date)]}}</small>
  <span v-if="overlay&&requests[key(e.id,d.date)]" class="request-overlay">{{requests[key(e.id,d.date)].code}}<sup>⋆</sup></span><span v-if="locks.has(key(e.id,d.date))" class="lock-icon">▣</span>
  </td><td class="total">{{total(e.id)}}</td><td v-for="s in [1,2,3]" :key="s">{{data.days.filter(d=>code(e.id,d.date)===String(s)).length}}</td><template v-if="metrics"><td v-for="k in extraStats" :key="k">{{metrics[e.id]?.[k]??0}}</td></template></tr>
@@ -35,4 +37,4 @@ const extraLabels=['Tổng ca','CT','ĐT','BKD','OFF','HC','Công chuẩn','Vư�
 </table><p v-if="detail" role="status">{{detail.rule_id}} · {{detail.date}} · ca {{detail.shift}} · {{detail.actual_value}}/{{detail.required_value}} · ID {{detail.employee_ids.join(', ')}} · {{detail.message}}</p><p v-if="!people.length" class="empty">Không có nhân sự phù hợp bộ lọc.</p></div>
 </template>
 
-<style scoped>.check-PASS{background:#dcfce7;color:#166534;cursor:pointer}.check-FAIL{background:#fee2e2;color:#991b1b;cursor:pointer}.check-NA{background:#e5e7eb;color:#475569;cursor:pointer}</style>
+<style scoped>.check-PASS{background:#dcfce7;color:#166534;cursor:pointer}.check-FAIL{background:#fee2e2;color:#991b1b;cursor:pointer}.check-NA{background:#e5e7eb;color:#475569;cursor:pointer}.inline-code-editor{display:block;width:100%;min-width:0;height:24px;padding:0;border:0;outline:2px solid #367f95;border-radius:2px;background:#fff;color:#244f68;font:600 11px "Segoe UI",sans-serif;cursor:pointer}</style>

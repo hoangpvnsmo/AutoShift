@@ -224,24 +224,26 @@ def swap(service, month_id, payload, commit=False):
         changes=changed_cells(before,codes)
         if not changes: raise ValueError('Phương án chưa có thay đổi.')
         affected={c['employee_id'] for c in changes}
-        if not payload.actor.strip() or not affected<=set(payload.consent): raise ValueError('Cần ghi người thực hiện và sự đồng thuận của đủ nhân sự bị ảnh hưởng.')
+        if not payload.actor.strip():raise ValueError('Thiếu thông tin người thực hiện.')
+        if not payload.direct_edit and not affected<=set(payload.consent):raise ValueError('Cần ghi sự đồng thuận của đủ nhân sự bị ảnh hưởng.')
         # Newly approved fixed requests must also be respected, without changing the frozen policy.
         for req in s.scalars(select(m.Request).where(m.Request.day.between(date(data.year,data.month,1),month_days(data.year,data.month)[-1]),m.Request.status.in_(['APPROVED','APPLIED']))):
             if (req.employee_id,req.day) in codes and codes[req.employee_id,req.day]!=req.code: raise Conflict('Xung đột đăng ký cố định: '+str(req.day))
         result=validate_proposal(s,row,codes)
         result['changes']=changes
+        result['metrics']=metrics(data,codes,metric_context(s,data.year,'V2'))
         if commit:
             if not result['valid']: raise Conflict('Không lưu: '+rejection_message(result))
             for change in changes:
                 require(s,m.OperationalAssignment,(month_id,change['employee_id'],date.fromisoformat(change['day']))).code=change['after']
             sid=str(uuid4())
-            s.add(m.SwapLog(id=sid,month_id=month_id,actor=payload.actor.strip(),consent=sorted(affected),reason=payload.reason,changes=changes,before_revision=row.revision,after_revision=row.revision+1))
+            s.add(m.SwapLog(id=sid,month_id=month_id,actor=payload.actor.strip(),consent=sorted(affected&set(payload.consent)),reason=payload.reason,changes=changes,before_revision=row.revision,after_revision=row.revision+1))
             row.revision+=1;row.updated_at=now()
             if result['next_month_recheck']:
                 nxt_day=month_days(data.year,data.month)[-1]+timedelta(days=1)
                 nxt=s.scalar(select(m.PlanningMonth).where(m.PlanningMonth.year==nxt_day.year,m.PlanningMonth.month==nxt_day.month))
                 lifecycle(s,nxt.id).boundary_dirty=True
-            audit(s,'SWAP_V2',month_id,dict(swap_id=sid,changes=changes))
+            audit(s,'SWAP_V2',month_id,dict(swap_id=sid,changes=changes,direct_edit=payload.direct_edit))
         return dict(revision=revision(s),operational_revision=row.revision,validation=result,committed=commit)
 
 

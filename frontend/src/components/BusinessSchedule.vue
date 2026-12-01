@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import {computed,ref,watch} from 'vue'
+import {computed,onUnmounted,ref,watch} from 'vue'
 import {api,post} from '../store'
 import ScheduleGrid from './ScheduleGrid.vue'
 import type {Code,Employee,Day} from '../types'
 const props=defineProps<{monthId:number;revision:number;technicalVersion?:string}>()
 const emit=defineEmits<{refresh:[];repair:[baseline?:string];request:[employeeId:number,day:string]}>()
-const kind=ref('V0'),view=ref<any>(),error=ref(''),message=ref(''),busy=ref(false),actor=ref(''),consent=ref(false),reason=ref('')
+const kind=ref('V0'),view=ref<any>(),error=ref(''),message=ref(''),busy=ref(false),actor=ref('')
 const panelRef=ref<HTMLElement>()
 const stamp=(value:string)=>value?new Date(value).toLocaleString('vi-VN',{timeZone:'Asia/Bangkok'}):''
 function focusFinding(f:any){
@@ -13,21 +13,13 @@ function focusFinding(f:any){
  const target=panelRef.value?.querySelector<HTMLElement>(`[data-employee="${id}"][data-day="${f.day}"]`)
  target?.scrollIntoView({block:'center',inline:'center'});target?.focus()
 }
-const selecting=ref(false),selected=ref<{employee:Employee;day:Day}[]>([]),preview=ref<any>(),history=ref<any[]>([]),year=ref<any>(),metric=ref('total_shifts'),showYear=ref(false)
+const edits=ref<Record<string,Code>>({}),editor=ref<{employeeId:number;day:string}>(),preview=ref<any>(),checking=ref(false),history=ref<any[]>([]),year=ref<any>(),metric=ref('total_shifts'),showYear=ref(false)
 const approvalOpen=ref(false),historyOpen=ref(false),group=ref(''),search=ref(''),overlay=ref(true),detailedStats=ref(false)
 const draftAvailable=computed(()=>view.value?.calendar?.versions?.some((v:any)=>v.id===props.technicalVersion&&v.status==='DRAFT'))
-watch(kind,()=>{selecting.value=false;approvalOpen.value=false;historyOpen.value=false})
+watch(kind,()=>{edits.value={};editor.value=undefined;approvalOpen.value=false;historyOpen.value=false})
 const names:Record<string,string>={total_shifts:'Tổng ca',work:'Tổng công',shift_1:'Ca đêm',shift_2:'Ca sáng',shift_3:'Ca chiều',weekend:'Ca cuối tuần',holiday:'Ca lễ',overtime:'Công vượt',full_weekends:'Cuối tuần nghỉ trọn',admin_support:'Huy động HC'}
 const codes=computed<Record<string,Code>>(()=>Object.fromEntries((view.value?.calendar?.assignments??[]).map((a:any)=>[`${a.employee_id}|${a.day}`,a.code])))
-const edits=computed(()=>{
- const out:Record<string,Code>={};if(selected.value.length!==2)return out
- const [a,b]=selected.value;if(a.employee.id===b.employee.id)return out
- for(const d of new Set([a.day.date,b.day.date])){
-  out[`${a.employee.id}|${d}`]=codes.value[`${b.employee.id}|${d}`]
-  out[`${b.employee.id}|${d}`]=codes.value[`${a.employee.id}|${d}`]
- }return out
-})
-const changed=computed(()=>new Set(selected.value.map(x=>`${x.employee.id}|${x.day.date}`)))
+const changed=computed(()=>new Set(Object.keys(edits.value)))
 const changes=computed(()=>Object.entries(edits.value).filter(([k,c])=>codes.value[k]!==c).map(([key,code])=>{const [i,day]=key.split('|');return {employee_id:Number(i),day,code,before:codes.value[key]}}))
 async function run(fn:()=>Promise<void>){busy.value=true;error.value='';try{await fn()}catch(e){error.value=String(e)}finally{busy.value=false}}
 let loadGeneration=0
@@ -35,26 +27,45 @@ async function load(){
  const generation=++loadGeneration,month=props.monthId,type=kind.value
  const [calendar,logs]=await Promise.all([api(`/business/months/${month}?kind=${type}`),api(`/business/months/${month}/swaps`)])
  if(generation!==loadGeneration)return
- view.value=calendar;history.value=logs;preview.value=undefined;selected.value=[];consent.value=false
+ view.value=calendar;history.value=logs;preview.value=undefined;edits.value={};editor.value=undefined
 }
 watch(()=>[props.monthId,props.revision,kind.value],()=>run(load),{immediate:true})
-watch([actor,consent,reason],()=>preview.value=undefined)
 function cell(employee:Employee,day:Day){
- if(!selecting.value){
-  if(view.value&&!view.value.lifecycle.approved_at&&kind.value!=='V2')emit('request',employee.id,day.date)
-  return
+ if(kind.value==='V2'&&view.value?.lifecycle.approved_at){
+  if(busy.value)return
+  editor.value={employeeId:employee.id,day:day.date};return
  }
- if(selected.value.length===2)selected.value=[]
- selected.value.push({employee,day});preview.value=undefined;consent.value=false
+ if(view.value&&!view.value.lifecycle.approved_at&&kind.value!=='V2')emit('request',employee.id,day.date)
 }
-function payload(){return {revision:props.revision,operational_revision:view.value.lifecycle.revision,actor:actor.value,consent:consent.value?[...new Set(changes.value.map(x=>x.employee_id))]:[],reason:reason.value,edits:changes.value.map(({employee_id,day,code})=>({employee_id,day,code}))}}
-async function check(){await run(async()=>{preview.value=await post(`/business/months/${props.monthId}/swap-preview`,payload())})}
-async function save(){await run(async()=>{await post(`/business/months/${props.monthId}/swap`,payload());message.value='Đã lưu đổi ca vào CSDL.';selecting.value=false;await load();emit('refresh')})}
+function changeCode(employee:Employee,day:Day,code:Code){
+ if(kind.value!=='V2'||busy.value)return
+ const key=`${employee.id}|${day.date}`,next={...edits.value}
+ if(code===codes.value[key])delete next[key];else next[key]=code
+ edits.value=next;editor.value=undefined
+}
+function payload(){return {revision:props.revision,operational_revision:view.value.lifecycle.revision,direct_edit:true,edits:changes.value.map(({employee_id,day,code})=>({employee_id,day,code}))}}
+let validationGeneration=0,validationTimer:ReturnType<typeof setTimeout>|undefined
+function scheduleValidation(){
+ const generation=++validationGeneration
+ clearTimeout(validationTimer);preview.value=undefined;error.value=''
+ if(!changes.value.length||kind.value!=='V2'){checking.value=false;return}
+ checking.value=true
+ const body=payload(),month=props.monthId
+ validationTimer=setTimeout(async()=>{
+  try{const result=await post(`/business/months/${month}/swap-preview`,body);if(generation===validationGeneration)preview.value=result}
+  catch(e){if(generation===validationGeneration)error.value=String(e)}
+  finally{if(generation===validationGeneration)checking.value=false}
+ },250)
+}
+watch(changes,scheduleValidation,{deep:true,flush:'sync'})
+onUnmounted(()=>{clearTimeout(validationTimer);validationGeneration++})
+function discard(){edits.value={};editor.value=undefined;preview.value=undefined;error.value=''}
+async function save(){if(checking.value||!preview.value?.validation.valid||!changes.value.length)return;await run(async()=>{await post(`/business/months/${props.monthId}/swap`,payload());message.value='Đã lưu đổi ca vào CSDL.';await load();emit('refresh')})}
 async function approve(){await run(async()=>{await post(`/business/months/${props.monthId}/approve`,{revision:props.revision,actor:actor.value});kind.value='V2';message.value='Đã phê duyệt V1 và khởi tạo V2.';await load();emit('refresh')})}
 async function adopt(){await run(async()=>{await post(`/business/months/${props.monthId}/draft`,{revision:props.revision,version_id:props.technicalVersion});kind.value='V1';await load();emit('refresh')})}
 async function undo(log:any){await run(async()=>{
  for(const c of log.changes)if(codes.value[`${c.employee_id}|${c.day}`]!==c.after)throw new Error('Ô đã đổi tiếp sau giao dịch này. Cần chọn phương án hoàn tác mới.')
- const p={...payload(),reason:`Hoàn tác ${log.id}`,consent:consent.value?[...new Set(log.changes.map((c:any)=>c.employee_id))]:[],edits:log.changes.map((c:any)=>({employee_id:c.employee_id,day:c.day,code:c.before}))}
+ const p={...payload(),reason:`Hoàn tác ${log.id}`,edits:log.changes.map((c:any)=>({employee_id:c.employee_id,day:c.day,code:c.before}))}
  const result:any=await post(`/business/months/${props.monthId}/swap-preview`,p)
  if(!result.validation.valid)throw new Error('Không thể hoàn tác: '+JSON.stringify(result.validation))
  await post(`/business/months/${props.monthId}/swap`,p);message.value='Đã lưu hoàn tác được kiểm tra lại.';await load();emit('refresh')
@@ -69,12 +80,12 @@ async function stats(){await run(async()=>{year.value=await api(`/business/years
    <span class="bs-status" :class="{'is-approved':view?.lifecycle.approved_at}" :title="view?.lifecycle.approved_at?'V1 được duyệt bởi '+view.lifecycle.approved_by:'Lịch kế hoạch hoặc đang lập'">{{kind==='V0'?'Kế hoạch':kind==='V2'&&view?.lifecycle.approved_at?'Đang áp dụng':view?.lifecycle.approved_at?'Đã duyệt':'Bản nháp'}}</span>
   </div>
   <div class="bs-actions">
-   <button class="bs-button" @click="run(load)" :disabled="busy" title="Kiểm tra lại lịch và tải dữ liệu mới nhất">Kiểm tra</button>
+   <button class="bs-button" @click="run(load)" :disabled="busy" title="Tải dữ liệu mới nhất">{{kind==='V2'?'Tải lại':'Kiểm tra'}}</button>
    <button v-if="view?.calendar" class="bs-button" @click="stats">Thống kê năm</button>
    <a v-if="view?.calendar" :href="`/api/business/months/${monthId}/export?kind=${kind}`" class="bs-button" :aria-label="`Xuất Excel ${kind}`">Xuất Excel</a>
    <button v-if="view&&!view.lifecycle.approved_at" class="bs-button bs-primary" @click="emit('repair',view.lifecycle.repair_baseline_id||view.lifecycle.v1_id||view.lifecycle.v0_id)">Lập V1 / REPAIR</button>
    <button v-if="kind==='V1'&&view?.calendar&&!view.lifecycle.approved_at" class="bs-button bs-primary" @click="approvalOpen=!approvalOpen" :aria-expanded="approvalOpen">Phê duyệt V1</button>
-   <button v-if="kind==='V2'&&view?.calendar" class="bs-button" :class="{'bs-primary':!selecting}" @click="selecting=!selecting;selected=[];preview=undefined" :aria-pressed="selecting">{{selecting?'Hủy đổi ca':'Đổi ca'}}</button>
+   <template v-if="kind==='V2'&&changes.length"><button class="bs-button" @click="discard" :disabled="busy">Hủy thay đổi</button><button class="bs-button bs-primary" @click="save" :disabled="busy||checking||!preview?.validation.valid">Lưu thay đổi ({{changes.length}})</button></template>
   </div>
  </header>
  <div v-if="view?.calendar" class="bs-filters">
@@ -90,24 +101,21 @@ async function stats(){await run(async()=>{year.value=await api(`/business/years
   <button class="bs-button bs-primary" @click="approve" :disabled="busy||!actor.trim()">Phê duyệt V1 và tạo V2</button>
   <button class="bs-button bs-quiet" @click="approvalOpen=false">Hủy</button>
  </div>
- <div v-if="kind==='V2'&&(selecting||historyOpen)" class="bs-swap-form">
-  <div class="bs-inline-form"><label>Người thực hiện <input v-model="actor" placeholder="Họ tên"/></label><label>Lý do <input v-model="reason" placeholder="Lý do đổi ca"/></label><label class="bs-check"><input type="checkbox" v-model="consent"/> Các nhân sự liên quan đã đồng thuận</label></div>
-  <p v-if="selecting" class="bs-hint">Chọn ô của hai nhân sự trên lịch. Khác ngày sẽ trao đổi phân công của cả hai người ở cả hai ngày.</p>
- </div>
+ <p v-if="kind==='V2'&&view?.calendar" class="bs-edit-hint">Bấm ô để sửa ca trực tiếp. Sửa đủ các ô của người đổi và người nhận; hệ thống tự kiểm tra. Hợp lệ mới lưu được.</p>
  <p v-if="error" role="alert" class="bs-alert is-error">{{error}}</p><p v-if="message" role="status" class="bs-alert is-success">{{message}}<button class="bs-dismiss" aria-label="Đóng thông báo" @click="message=''">×</button></p>
  <p v-if="view?.lifecycle.boundary_dirty" class="bs-alert">Biên tháng đã thay đổi. Cần kiểm tra lại trước khi phê duyệt.</p>
  <template v-if="view?.calendar">
-  <ScheduleGrid :data="view.calendar" :overlay="overlay&&!view.lifecycle.approved_at" :group="group" :search="search" :edits="preview?edits:{}" :changed="changed" :business-checks="preview?.validation.checks??view.checks" :metrics="detailedStats?view.metrics:undefined" @cell="cell"/>
+  <ScheduleGrid :data="view.calendar" :overlay="overlay&&!view.lifecycle.approved_at" :group="group" :search="search" :edits="edits" :editor="kind==='V2'?editor:undefined" :changed="changed" :business-checks="preview?.validation.checks??view.checks" :metrics="detailedStats?(preview?.validation.metrics??view.metrics):undefined" @cell="cell" @code="changeCode"/>
   <div v-if="changes.length" class="bs-preview">
-   <div class="bs-preview-heading"><strong>Phương án đổi ca · {{changes.length}} ô</strong><div class="bs-actions"><button class="bs-button" @click="check" :disabled="busy||!consent||!actor.trim()">Kiểm tra phương án</button><button v-if="preview?.validation.valid" class="bs-button bs-primary" @click="save" :disabled="busy">Xác nhận đổi ca và lưu CSDL</button></div></div>
+   <div class="bs-preview-heading" role="status"><strong>{{changes.length}} ô thay đổi · {{checking?'Đang tự kiểm tra…':preview?.validation.valid?'Hợp lệ, có thể lưu':'Chưa hợp lệ'}}</strong><span v-if="!checking&&preview?.validation.valid" class="bs-hint">Bấm “Lưu thay đổi” để cập nhật toàn bộ ô cùng lúc.</span></div>
    <div class="bs-change-list"><span v-for="c in changes" :key="`${c.employee_id}|${c.day}`"><strong>{{view.calendar.employees.find((e:any)=>e.id===c.employee_id)?.name}}</strong> · {{c.day}} <b class="bs-code-before">{{c.before}}</b><span aria-hidden="true">→</span><b :class="'bs-code-after code-'+c.code">{{c.code}}</b></span></div>
-   <p v-if="preview" class="bs-hint" :class="{'bs-invalid':!preview.validation.valid}">{{preview.validation.valid?'Phương án hợp lệ. Xác nhận để lưu.':'Chưa thể lưu. Xem các vi phạm bên dưới.'}}</p>
+   <p v-if="preview&&!preview.validation.valid" class="bs-hint bs-invalid">Sửa thêm các ô liên quan theo lỗi bên dưới. Những thay đổi này chưa được lưu vào lịch.</p>
    <div v-if="preview&&!preview.validation.valid" class="bs-findings"><p v-for="(f,i) in preview.validation.findings" :key="i">{{f.rule_id}} · {{f.day}} · {{f.message}}</p><p v-if="preview.validation.boundary_error">{{preview.validation.boundary_error}}</p><p v-if="preview.validation.report.hard_pending?.length">Chưa đủ dữ liệu kiểm tra: {{preview.validation.report.hard_pending.join(', ')}}</p></div>
   </div>
   <footer class="bs-footer"><span>{{view.calendar.employees.length}} nhân sự <span v-if="group||search">· Đang lọc</span> · {{view.findings?.length??0}} lỗi cứng</span><span v-if="view.lifecycle.approved_history_gaps?.length" class="bs-missing" :title="'Thiếu V1 đã duyệt: tháng '+view.lifecycle.approved_history_gaps.join(', ')">{{view.lifecycle.approved_history_gaps.length}} tháng chưa duyệt</span><span v-if="view.lifecycle.disabled_validation_rules?.includes('B_WORK_TIME')" class="bs-missing">B_WORK_TIME: OFF</span><span class="bs-updated" :title="stamp(view.lifecycle.updated_at)">Cập nhật {{stamp(view.lifecycle.updated_at)}}</span></footer>
   <div class="bs-details-row">
    <details class="bs-details"><summary>Chi tiết kiểm tra <span>({{view.findings?.length??0}})</span></summary><div class="bs-findings"><button class="bs-finding" v-for="(f,i) in view.findings" :key="i" @click="focusFinding(f)">{{f.rule_id}} · {{f.day}} · ID {{f.employee_id}} · {{f.message}}</button><p v-if="!view.findings?.length">Không có lỗi cứng từ Validator.</p></div></details>
-   <details v-if="kind==='V2'" class="bs-details" @toggle="historyOpen=($event.target as HTMLDetailsElement).open"><summary>Lịch sử đổi ca <span>({{history.length}})</span></summary><div class="bs-history"><table class="data-table"><thead><tr><th>Thời gian</th><th>Người thực hiện</th><th>Nội dung</th><th></th></tr></thead><tbody><tr v-for="log in history" :key="log.id"><td>{{stamp(log.created_at)}}</td><td>{{log.actor}}</td><td>{{log.reason}}<div v-for="c in log.changes" :key="`${c.employee_id}|${c.day}`">#{{c.employee_id}} · {{c.day}} · {{c.before}} → {{c.after}}</div></td><td><button class="bs-button" @click="undo(log)" :disabled="busy||!actor.trim()||!consent">Hoàn tác có kiểm tra</button></td></tr></tbody></table><p v-if="!history.length" class="bs-hint">Chưa có giao dịch đổi ca.</p></div></details>
+   <details v-if="kind==='V2'" class="bs-details" @toggle="historyOpen=($event.target as HTMLDetailsElement).open"><summary>Lịch sử đổi ca <span>({{history.length}})</span></summary><div class="bs-history"><table class="data-table"><thead><tr><th>Thời gian</th><th>Người thực hiện</th><th>Nội dung</th><th></th></tr></thead><tbody><tr v-for="log in history" :key="log.id"><td>{{stamp(log.created_at)}}</td><td>{{log.actor}}</td><td>{{log.reason}}<div v-for="c in log.changes" :key="`${c.employee_id}|${c.day}`">#{{c.employee_id}} · {{c.day}} · {{c.before}} → {{c.after}}</div></td><td><button class="bs-button" @click="undo(log)" :disabled="busy||changes.length>0">Hoàn tác có kiểm tra</button></td></tr></tbody></table><p v-if="!history.length" class="bs-hint">Chưa có giao dịch đổi ca.</p></div></details>
    <details class="bs-details bs-info"><summary>Thông tin lịch</summary><div><p v-if="view.lifecycle">V1: {{view.lifecycle.v1_status}} · V2 revision {{view.lifecycle.revision}}<span v-if="view.lifecycle.approved_at"> · Duyệt bởi {{view.lifecycle.approved_by}} lúc {{stamp(view.lifecycle.approved_at)}}</span></p><p v-if="view.lifecycle.approved_history_gaps?.length">Thiếu V1 đã phê duyệt ở các tháng {{view.lifecycle.approved_history_gaps.join(', ')}}. Chưa tính các tháng này là lịch sử công bằng chính thức.</p><p>Chế độ nội bộ localhost; chưa có đăng nhập, phân quyền nhiều người dùng. Tên người thực hiện và đồng thuận được khai báo.</p><button v-if="draftAvailable&&!view.lifecycle.approved_at" class="bs-button" @click="adopt">Chọn bản nháp đang xem làm V1</button></div></details>
   </div>
  </template>
@@ -124,7 +132,7 @@ select,input:not([type=checkbox]){font:inherit;font-size:12px;height:28px;min-wi
 .bs-inline-form{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#f5f9fb;border-bottom:1px solid #dce7ed;flex-wrap:wrap}.bs-inline-form>label:not(.bs-check){display:flex;align-items:center;gap:7px;font-size:12px;color:#5f7589}.bs-inline-form input:not([type=checkbox]){width:155px}.bs-inline-form>span{font-size:12px;color:#75899a}.bs-swap-form{background:#f5f9fb}.bs-swap-form .bs-inline-form{border-bottom:0;padding-bottom:6px}.bs-swap-form>.bs-hint{padding:0 12px 9px;margin:0}.bs-hint{font-size:12px;line-height:1.5;color:#77899a;margin:8px 0}
 .bs-alert{margin:0;display:flex;align-items:center;gap:8px;padding:7px 12px;font-size:12px;line-height:1.5;background:#fff8ea;color:#8a6429;border-bottom:1px solid #efdfbf}.is-error{background:#fff0ee;color:#a34235}.is-success{background:#edf7f0;color:#387150}.bs-dismiss{margin-left:auto;background:none;border:0;color:inherit;font:18px/18px Arial;cursor:pointer;padding:0 3px}
 .bs-footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 12px;border-top:1px solid #dce4eb;font-size:11px;color:#7b8b9a;background:#fafcfd}.bs-missing{color:#9a7a3e}.bs-updated{margin-left:auto}.bs-details-row{padding:0 12px;display:flex;align-items:flex-start;gap:20px;flex-wrap:wrap}.bs-details{margin:9px 0;font-size:12px;min-width:0}.bs-details summary{font-size:12px;color:#607c91;line-height:20px;cursor:pointer}.bs-details summary span{color:#8d9aaa}.bs-details[open]{flex:1 0 100%;width:100%}.bs-details>div{padding:8px 0}.bs-details p{font-size:12px;color:#75879a;line-height:1.6;margin:5px 0}.bs-info{margin-left:auto}.bs-info[open]{margin-left:0}.bs-findings{font-size:12px;color:#a34c42}.bs-findings p{margin:5px 0}.bs-finding{display:block;text-align:left;background:none;border:0;color:#a34c42;font:inherit;padding:4px 0;cursor:pointer}.bs-history{overflow:auto}.bs-history .data-table{font-size:12px;margin:6px 0}.bs-history .data-table th,.bs-history .data-table td{padding:8px 10px}
-.bs-preview{padding:10px 12px;background:#f2f8fa;border-top:1px solid #d7e7ed}.bs-preview-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;flex-wrap:wrap}.bs-change-list{display:flex;gap:6px 20px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:#678091}.bs-change-list>span{display:flex;gap:6px;align-items:center}.bs-change-list strong{font-weight:500;color:#35586e}.bs-code-before,.bs-code-after{padding:2px 5px;border-radius:3px;font-size:11px}.bs-code-before{background:#e8edf1;color:#728497;text-decoration:line-through}.bs-invalid{color:#a34c42}
+.bs-preview{padding:10px 12px;background:#f2f8fa;border-top:1px solid #d7e7ed}.bs-preview-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;flex-wrap:wrap}.bs-change-list{display:flex;gap:6px 20px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:#678091}.bs-change-list>span{display:flex;gap:6px;align-items:center}.bs-change-list strong{font-weight:500;color:#35586e}.bs-code-before,.bs-code-after{padding:2px 5px;border-radius:3px;font-size:11px}.bs-code-before{background:#e8edf1;color:#728497;text-decoration:line-through}.bs-invalid{color:#a34c42}.bs-edit-hint{margin:0;padding:7px 12px;font-size:12px;color:#658091;background:#f3f8fa;border-bottom:1px solid #dfe9ef}.bs-change-list{max-height:150px;overflow:auto}
 .bs-empty{padding:42px 20px;text-align:center;color:#8293a1;font-size:12px}.bs-empty strong{display:block;color:#537086;font-size:15px;margin-bottom:12px}.bs-empty p{line-height:1.6;margin:5px 0}
 .business-panel :deep(.schedule-scroll){max-height:calc(100dvh - 255px);min-height:220px}.business-panel :deep(.schedule-table th),.business-panel :deep(.schedule-table td){width:30px;min-width:30px;height:29px;font-size:12px;padding:2px 3px}.business-panel :deep(.schedule-table thead th){height:25px;font-size:12px}.business-panel :deep(.schedule-table thead tr:nth-child(2) th){height:21px;font-size:10px}.business-panel :deep(.schedule-table .id-col){width:36px;min-width:36px;left:0;font-size:11px}.business-panel :deep(.schedule-table .name-col){width:180px;min-width:180px;max-width:180px;left:36px;font-size:12px;padding-left:9px;overflow:hidden;text-overflow:ellipsis}.business-panel :deep(.schedule-table .group-row td){height:24px;font-size:10px}.business-panel :deep(.schedule-table tfoot td),.business-panel :deep(.schedule-table tfoot th){height:23px;font-size:10px}.business-panel :deep(.schedule-table tfoot .check-PASS){background:#edf5ef;color:#547c60}.business-panel :deep(.schedule-table tfoot .check-FAIL){background:#ffebe6;color:#b24e3e}.business-panel :deep(.schedule-table tfoot .check-NA){background:#f0f2f4;color:#91a0ad}
 .bs-modal-backdrop{position:fixed;inset:0;z-index:100;background:#152c4266;display:flex;align-items:center;justify-content:center;padding:24px}.bs-year-dialog{width:min(1060px,96vw);max-height:85dvh;display:flex;flex-direction:column;background:#fff;border-radius:6px;box-shadow:0 16px 64px #122e4930;overflow:hidden}.bs-dialog-heading{display:flex;align-items:center;justify-content:space-between;padding:15px 20px;border-bottom:1px solid #e2e9ef}.bs-dialog-heading h3{margin:0 0 4px;font-size:16px;color:#2c4b62}.bs-dialog-heading p{margin:0;color:#81909e;font-size:12px}.bs-year-content{padding:16px 20px;overflow:auto}

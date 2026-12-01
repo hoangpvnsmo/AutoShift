@@ -18,11 +18,14 @@ class Approval(BaseModel):
     actor: str = Field(min_length=1,max_length=200)
 
 
-class Swap(Approval):
+class Swap(BaseModel):
+    revision: int
+    actor: str = Field(default='Nội bộ (chưa xác thực)',min_length=1,max_length=200)
     operational_revision: int
     edits: list[CellEdit] = Field(min_length=1,max_length=1000)
-    consent: list[int]
+    consent: list[int] = Field(default_factory=list)
     reason: str = ''
+    direct_edit: bool = False
 
 
 class Draft(BaseModel):
