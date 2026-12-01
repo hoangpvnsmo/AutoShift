@@ -20,6 +20,9 @@ def enqueue_cascade(service,payload):
         if s.scalar(select(m.SolverRun.id).where(m.SolverRun.status.in_(['QUEUED','RUNNING','CANCELLING']))):
             raise Conflict('Đang có Solver trên workspace.')
         root=require(s,m.PlanningMonth,payload.month_id)
+        from .business import approved_guard, lifecycle
+        approved_guard(s,root.id)
+        lifecycle(s,root.id)
         if payload.mode=='REPAIR':
             if not root.current_version_id:raise ValueError('REPAIR liên kết cần lịch áp dụng làm tham chiếu.')
             if payload.baseline_version_id and payload.baseline_version_id!=root.current_version_id:
@@ -31,6 +34,8 @@ def enqueue_cascade(service,payload):
             year,mon=divmod(idx,12);mon+=1
             other=s.scalar(select(m.PlanningMonth).where(m.PlanningMonth.year==year,m.PlanningMonth.month==mon))
             if not other or not other.current_version_id:break
+            business=s.get(m.BusinessSchedule,other.id)
+            if business and business.approved_at:frontier=other;break
             if step==payload.cascade_months:frontier=other;break
             months.append(other);last=other
         selected=[require(s,m.Request,rid) for rid in set(payload.request_ids)]
@@ -80,6 +85,9 @@ def confirm_cascade(service,job_id,payload):
             if not entries and month.current_version_id!=payload.expected_current_version_id:
                 raise Conflict('Lịch gốc đã đổi.')
             codes=codes_for(s,vid);data,prefs=load_month(s,month.id);data=previous_with(data,flat)
+            business=s.get(m.BusinessSchedule,month.id)
+            if business and business.approved_at and codes!=codes_for(s,business.v1_id):
+                raise Conflict('Gói không được thay V1 đã phê duyệt.')
             profile=require(s,m.RuleProfile,month.rule_profile_id)
             report=validate_month(data,codes,prefs,profile.work_policy)
             old=codes_for(s,month.current_version_id) if month.current_version_id else {}
@@ -108,6 +116,9 @@ def confirm_cascade(service,job_id,payload):
                 raise Conflict('Gói mâu thuẫn với tháng tiếp theo đang giữ nguyên.')
         # Mutation only follows successful validation of the entire package.
         for e in entries:
+            business=s.get(m.BusinessSchedule,e['month'].id)
+            if business and business.approved_at:
+                continue
             v,month=e['v'],e['month'];v.status,v.confirmed_at=e['status'],stamp;month.current_version_id=v.id
             for rid in e['snap'].payload['_context'].get('request_ids',[]):
                 req=require(s,m.Request,rid)

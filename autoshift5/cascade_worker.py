@@ -40,6 +40,9 @@ def execute_cascade(engine,job_id):
                 else:
                     frames.append(f)
                     for rid in ctx['request_ids']:direct.add(require(s,m.Request,rid).employee_id)
+                if ctx.get('frontier'):
+                    from .business import boundary_codes
+                    f.baseline,_=boundary_codes(s,month)
             selected=[require(s,m.Request,rid) for rid in opts.get('request_ids',[])]
             requested_months={(r.day.year,r.day.month) for r in selected}
             minimum_size=max([1]+[index+1 for index,f in enumerate(frames) if (f.data.year,f.data.month) in requested_months])

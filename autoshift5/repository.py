@@ -62,7 +62,8 @@ def load_month(s: Session, month_id: int) -> tuple[MonthData, tuple]:
     prior_month=s.scalar(select(m.PlanningMonth).where(m.PlanningMonth.year==previous_date.year,
                                                       m.PlanningMonth.month==previous_date.month))
     if prior_month and prior_month.current_version_id:
-        confirmed=codes_for(s,prior_month.current_version_id)
+        from .business import boundary_history
+        confirmed=boundary_history(s,prior_month,data)
         for e in data.employees:
             for k in range(1,history_length(data)+1):
                 key=e.id,first-timedelta(days=k)
@@ -130,6 +131,9 @@ def save_version(s, month_id, snap, codes, validation, *, source, parent=None, p
     if status != 'DRAFT':
         v.status = status
         s.flush()
+    if status == 'DRAFT':
+        from .business import draft_saved
+        draft_saved(s, v)
     return v
 
 

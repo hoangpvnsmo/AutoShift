@@ -269,3 +269,64 @@ class ImportRecord(Base):
     digest: Mapped[str] = mapped_column(String(64), primary_key=True)
     month_id: Mapped[int] = mapped_column(ForeignKey('planning_months.id'))
     report: Mapped[dict] = mapped_column(JSON)
+
+
+class BusinessSchedule(Base):
+    """One business lifecycle per month; technical solver versions stay append-only."""
+    __tablename__ = 'business_schedules'
+    month_id: Mapped[int] = mapped_column(ForeignKey('planning_months.id'), primary_key=True)
+    v0_id: Mapped[str | None] = mapped_column(ForeignKey('schedule_versions.id'))
+    v1_id: Mapped[str | None] = mapped_column(ForeignKey('schedule_versions.id'))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    approved_by: Mapped[str | None] = mapped_column(String(200))
+    revision: Mapped[int] = mapped_column(default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    boundary_dirty: Mapped[bool] = mapped_column(default=False)
+
+
+class OperationalAssignment(Base):
+    __tablename__ = 'operational_assignments'
+    month_id: Mapped[int] = mapped_column(ForeignKey('business_schedules.month_id'), primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey('employees.id'), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    code: Mapped[str] = mapped_column(ForeignKey('work_codes.code'))
+
+
+class SwapLog(Base):
+    __tablename__ = 'swap_logs'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    month_id: Mapped[int] = mapped_column(ForeignKey('business_schedules.month_id'), index=True)
+    actor: Mapped[str] = mapped_column(String(200))
+    consent: Mapped[list] = mapped_column(JSON)
+    reason: Mapped[str] = mapped_column(Text, default='')
+    changes: Mapped[list] = mapped_column(JSON)
+    before_revision: Mapped[int] = mapped_column(Integer)
+    after_revision: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class V1Publication(Base):
+    """An immutable provisional release; publishing does not approve V1 or create V2."""
+    __tablename__ = 'v1_publications'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    month_id: Mapped[int] = mapped_column(ForeignKey('planning_months.id'), index=True)
+    version_id: Mapped[str] = mapped_column(ForeignKey('schedule_versions.id'))
+    input_revision: Mapped[int] = mapped_column(Integer)
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (UniqueConstraint('month_id','version_id'),)
+
+
+class V1Reopen(Base):
+    """Archive the prior official lifecycle before an explicitly confirmed replacement."""
+    __tablename__ = 'v1_reopens'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    month_id: Mapped[int] = mapped_column(ForeignKey('business_schedules.month_id'), index=True)
+    source_version_id: Mapped[str] = mapped_column(ForeignKey('schedule_versions.id'))
+    draft_version_id: Mapped[str] = mapped_column(ForeignKey('schedule_versions.id'))
+    source_approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    source_approved_by: Mapped[str] = mapped_column(String(200))
+    old_operational_revision: Mapped[int] = mapped_column(Integer)
+    operational_snapshot: Mapped[list] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    finalized_version_id: Mapped[str | None] = mapped_column(ForeignKey('schedule_versions.id'))
+    finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

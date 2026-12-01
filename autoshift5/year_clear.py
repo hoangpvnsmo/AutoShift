@@ -82,7 +82,13 @@ def clear_year(service,plan_id,payload):
         old_months=[dict(id=x.id,month=x.month,current_version_id=x.current_version_id,baseline_version_id=x.baseline_version_id) for x in months]
         old_plans=[dict(id=p.id,status=p.status,baseline_frozen=p.baseline_frozen) for p in plans]
         bump(s,payload.revision)
-        for month in months:month.current_version_id=month.baseline_version_id=None
+        for month in months:
+            business=s.get(m.BusinessSchedule,month.id)
+            if business:
+                if business.approved_at:raise Conflict('Không Clear V1 đã phê duyệt hoặc V2 đang vận hành.')
+                audit(s,'ARCHIVE_BUSINESS_PLAN',month.id,dict(v0_id=business.v0_id,v1_id=business.v1_id))
+                business.v0_id=business.v1_id=None
+            month.current_version_id=month.baseline_version_id=None
         for plan in plans:plan.status,plan.baseline_frozen='DRAFT',False
         mids=[x.id for x in months]
         s.execute(delete(m.ScheduleLock).where(m.ScheduleLock.month_id.in_(mids)))

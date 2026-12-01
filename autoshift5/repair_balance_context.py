@@ -23,6 +23,15 @@ def month_record(data,codes,month_id=None,version_id=None):
 
 def capture_context(s,months):
     years={month.year for month in months};records=[]
+    from .business import ledger_versions
+    if any(s.get(m.BusinessSchedule,month.id) for month in months):
+        for year in years:
+            active=min(x.month for x in months if x.year==year)
+            for month,vid in ledger_versions(s,year,active):
+                from .domain import deserialize
+                data,_=deserialize(s.get(m.InputSnapshot,s.get(m.ScheduleVersion,vid).snapshot_id).payload)
+                records.append(month_record(data,codes_for(s,vid),month.id,vid))
+        return dict(months=records,policy='Approved prior V1 + future V0 only; V2 and unapproved history excluded.')
     for month in s.scalars(select(m.PlanningMonth).where(m.PlanningMonth.year.in_(years)).order_by(m.PlanningMonth.year,m.PlanningMonth.month)):
         if not month.current_version_id:continue
         data,_=load_month(s,month.id)
@@ -38,4 +47,6 @@ def right_frame(s,data):
     month=s.scalar(select(m.PlanningMonth).where(m.PlanningMonth.year==day.year,m.PlanningMonth.month==day.month))
     if not month or not month.current_version_id:return None
     v=s.get(m.ScheduleVersion,month.current_version_id);snap=s.get(m.InputSnapshot,v.snapshot_id);fd,fp=deserialize(snap.payload)
-    return CascadeFrame(month.id,fd,fp,codes_for(s,v.id),v.id,status=v.status,fixed_data=fd,fixed_prefs=fp,fixed_policy=snap.work_policy)
+    from .business import boundary_codes
+    boundary,_=boundary_codes(s,month)
+    return CascadeFrame(month.id,fd,fp,boundary,v.id,status=v.status,fixed_data=fd,fixed_prefs=fp,fixed_policy=snap.work_policy)

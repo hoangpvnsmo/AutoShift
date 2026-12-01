@@ -100,6 +100,11 @@ def _shift_checks(data,codes,first,days,cfg,history_ok):
 
 def _phi_check(data,codes,first,days,cfg,policy,history_ok):
     rule='B_WORK_TIME'; errors=[]
+    enabled=data.rules.get('validate_nonshift_work_time',True)
+    if type(enabled) is not bool:
+        return _result(rule,[_finding(rule,'validate_nonshift_work_time phải là true hoặc false.')],'Cấu hình bật/tắt kiểm tra giờ phi ca không hợp lệ.')
+    if not enabled:
+        return RuleResult(rule,Status.NOT_APPLICABLE,'TẠM TẮT theo cấu hình: chưa kiểm tra giờ CT/DT/T. Kiểm tra giờ nghỉ và chuyển tiếp giữa các ca trực B02/B04 vẫn giữ nguyên.')
     try: parsed=parse_work_policy(data,policy)
     except (ValueError,TypeError,KeyError,OverflowError,AttributeError) as exc:
         return _result(rule,[_finding(rule,f'Cấu hình giờ phi ca không hợp lệ: {exc}')],'Không sử dụng chính sách giờ phi ca sai.')

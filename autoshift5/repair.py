@@ -153,6 +153,17 @@ def comparison_key(metrics, options, quality_active):
     return tuple(result)
 
 
+def fixed_request_conflicts(data,baseline,options,locks,allowed):
+    people={e.id:e.name for e in data.employees}
+    conflicts=[];locks=set(locks);allowed=set(allowed)
+    for key,code in request_map(data).items():
+        if baseline.get(key)!=code and frozen_cell(data,key,baseline,options.as_of,locks,allowed):
+            i,day=key
+            reason='ô đã khóa' if key in locks else 'ngoài khoảng cho phép sửa' if day not in allowed else 'ca/ngày đã bắt đầu'
+            conflicts.append(dict(employee_id=i,name=people[i],day=str(day),baseline=baseline[key],requested=code,reason=reason))
+    return conflicts
+
+
 def repair_schedule(data, baseline, *, options, direct_cells=(), locks=(), annual=None, prefs=(), work_policy=None,
                     emit=lambda *a: None, cancelled=lambda: False, boundary_check=None):
     assert_grid(data, baseline)
@@ -163,6 +174,11 @@ def repair_schedule(data, baseline, *, options, direct_cells=(), locks=(), annua
     from core.data.calendar_utils import month_days
     days = month_days(data.year, data.month)
     allowed = {d for d in days if (options.allowed_from is None or d>=options.allowed_from) and (options.allowed_until is None or d<=options.allowed_until)}
+    conflicts=fixed_request_conflicts(data,baseline,options,locks,allowed)
+    if conflicts:
+        message='Không thể REPAIR: '+'; '.join(f"{c['name']} ngày {c['day']}: lịch nền {c['baseline']}, yêu cầu {c['requested']} nhưng {c['reason']}" for c in conflicts[:6])
+        emit(message)
+        return RepairResult('INFEASIBLE',proof={'reason':'FIXED_REQUEST_CONFLICT','message':message,'conflicts':conflicts},attempts=[{'radius':None,'days':sorted(map(str,allowed)),'status':'INFEASIBLE','conflicts':conflicts}])
     centers = {d for i, d in direct_cells}
     try:
         metrics, report = validate_repair(data, baseline, baseline, direct_ids=direct_ids, as_of=options.as_of,

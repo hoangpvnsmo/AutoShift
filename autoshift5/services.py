@@ -244,6 +244,8 @@ class Service:
 
     def confirm(self, version_id, payload):
         with self.sessions.begin() as s:
+            from .business import approved_guard
+            approved_guard(s, require(s,m.ScheduleVersion,version_id).month_id)
             bump(s, payload.revision)
             v = require(s, m.ScheduleVersion, version_id)
             context=require(s,m.InputSnapshot,v.snapshot_id).payload.get('_context',{})
@@ -291,7 +293,8 @@ class Service:
             v = require(s, m.ScheduleVersion, other.current_version_id)
             snap = require(s, m.InputSnapshot, v.snapshot_id)
             od, op = deserialize(snap.payload)
-            oc = codes_for(s, v.id)
+            from .business import boundary_codes
+            oc,_ = boundary_codes(s, other)
             r = boundary_report(od, oc, data, codes, prefs=(), work_policy=None) if side=='left' else boundary_report(data, codes, od, oc, prefs=op, work_policy=snap.work_policy)
             if r['errors']:
                 findings=[f for rule in r['report']['rules'] for f in rule['findings'] if f['severity']=='ERROR']
@@ -360,6 +363,9 @@ class Service:
                     raise ValueError('Dữ liệu tương lai phải xác nhận hoặc có giả định rõ ràng.')
             else:
                 months = [require(s, m.PlanningMonth, payload.month_id)]
+                from .business import approved_guard, lifecycle
+                approved_guard(s, months[0].id)
+                lifecycle(s, months[0].id)
             # FRESH is the explicit choice to rebuild the whole month using all
             # approved inputs. RESUME remains a quality-only continuation; new
             # requests on a confirmed schedule should normally use REPAIR.
@@ -368,6 +374,9 @@ class Service:
                 if s.scalar(select(m.Request.id).where(m.Request.day.between(days[0],days[-1]),m.Request.status=='APPROVED').limit(1)):
                     raise Conflict('Lịch nền đã có yêu cầu mới chưa áp dụng. Dùng REPAIR để bảo toàn ổn định của lịch.')
             baseline = payload.baseline_version_id or (months[0].current_version_id if payload.mode in ('RESUME','REPAIR') else None)
+            if payload.mode in ('RESUME','REPAIR'):
+                from .business import repair_reference
+                baseline=payload.baseline_version_id or repair_reference(s,months[0])[0] or baseline
             if payload.mode in ('RESUME','REPAIR') and baseline is None:
                 raise ValueError('Chế độ này cần một phiên bản tham chiếu đầy đủ mã.')
             if baseline and require(s, m.ScheduleVersion, baseline).month_id != months[0].id:
@@ -376,6 +385,18 @@ class Service:
             if payload.mode=='REPAIR':
                 if payload.as_of is None:
                     raise ValueError('REPAIR cần as_of có múi giờ.')
+                # Stability may reference a chosen draft, but elapsed assignments
+                # must agree with the actual applied schedule, never an older V0.
+                month=months[0]
+                if month.current_version_id and baseline!=month.current_version_id:
+                    anchor=codes_for(s,month.current_version_id);reference=codes_for(s,baseline)
+                    from .validation import shift_start
+                    freeze_data,_=load_month(s,month.id)
+                    mismatches=[(i,d,c,reference.get((i,d))) for (i,d),c in anchor.items()
+                                if c!=reference.get((i,d)) and min(shift_start(freeze_data,d,c),shift_start(freeze_data,d,reference.get((i,d))))<=payload.as_of]
+                    if mismatches:
+                        i,d,c,old=mismatches[0]
+                        raise Conflict(f'Lịch tham chiếu cũ khác lịch đang áp dụng tại ID {i}, {d}: {old} / {c}; ca/ngày đã bắt đầu. Chọn lịch đang áp dụng làm nền REPAIR, giữ nguyên V0.')
                 if any(r.day.year != months[0].year or r.day.month != months[0].month for r in selected):
                     raise Unsupported('REPAIR yêu cầu xuyên tháng chưa hỗ trợ mô hình liên kết. Không chạy và không lưu một phần.')
                 if any(r.status not in ('APPROVED','APPLIED','CANCELLED') for r in selected):
