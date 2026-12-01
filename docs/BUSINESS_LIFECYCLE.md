@@ -5,7 +5,7 @@ Ngày nâng cấp: 01/12/2026. Branch: `feature/business-v0-v1-v2`.
 ## Luồng sử dụng
 
 1. Trong **Kế hoạch năm**, tạo 12 tháng từ tháng nguồn; khai báo giả định, nhân sự, ngày lễ và nhu cầu. Chạy ANNUAL rồi kiểm tra và xác nhận cả kế hoạch. Đây là V0; REPAIR không sửa V0.
-2. Chọn tháng trên đầu trang **Lịch trực**, xem V0. Khai báo CT, DT, BKD, OFF trong **Yêu cầu & nguyện vọng**, duyệt các yêu cầu cần áp dụng.
+2. Chọn tháng trên đầu trang **Lịch trực**, xem V0 hoặc V1 DRAFT. Bấm ô nhân sự/ngày để mở khai báo CT, DT, BKD, OFF; nhân sự và ngày được điền sẵn. Nếu ô đã có yêu cầu, biểu mẫu hiển thị yêu cầu cũ và thông báo thay thế có lưu lịch sử. Chọn trạng thái **Đã duyệt, chờ áp dụng** rồi lưu để đưa vào REPAIR. Cũng có thể nhập hàng loạt trong **Yêu cầu & nguyện vọng**.
 3. Bấm **Lập V1 / REPAIR** trong khu lịch nghiệp vụ. Chọn các yêu cầu bắt buộc, ngân sách và thời điểm khóa ca đã bắt đầu. Chế độ này mặc định sửa riêng tháng, lấy V1 DRAFT hiện có hoặc V0 làm nền. Chạy lại nhiều lần vẫn là V1; các lần giải được lưu thành revisions kỹ thuật bên trong.
 4. Chọn **V1**, xem 9 hàng kiểm tra dưới lịch: số người, ĐĐPT, gối ca của ba ca. Bấm vào ô kiểm tra để xem yêu cầu/thực tế và người liên quan. Mở chi tiết Validator để xem lỗi nghỉ, chuỗi ca, quyền ca, đăng ký cố định. Lỗi cứng hoặc hard rule chưa kiểm tra đủ sẽ chặn phê duyệt.
 5. Bấm **Phê duyệt V1** trên thanh công cụ để mở phần nhập tên người phê duyệt, rồi bấm **Phê duyệt V1 và tạo V2**. V1 và snapshot cấu hình được giữ nguyên. V2 được sao chép một lần trong cùng transaction. Duyệt lặp lại không sao chép đè V2.

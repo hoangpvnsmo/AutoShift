@@ -4,7 +4,7 @@ import {api,post} from '../store'
 import ScheduleGrid from './ScheduleGrid.vue'
 import type {Code,Employee,Day} from '../types'
 const props=defineProps<{monthId:number;revision:number;technicalVersion?:string}>()
-const emit=defineEmits<{refresh:[];repair:[baseline?:string]}>()
+const emit=defineEmits<{refresh:[];repair:[baseline?:string];request:[employeeId:number,day:string]}>()
 const kind=ref('V0'),view=ref<any>(),error=ref(''),message=ref(''),busy=ref(false),actor=ref(''),consent=ref(false),reason=ref('')
 const panelRef=ref<HTMLElement>()
 const stamp=(value:string)=>value?new Date(value).toLocaleString('vi-VN',{timeZone:'Asia/Bangkok'}):''
@@ -39,7 +39,14 @@ async function load(){
 }
 watch(()=>[props.monthId,props.revision,kind.value],()=>run(load),{immediate:true})
 watch([actor,consent,reason],()=>preview.value=undefined)
-function cell(employee:Employee,day:Day){if(!selecting.value)return;if(selected.value.length===2)selected.value=[];selected.value.push({employee,day});preview.value=undefined;consent.value=false}
+function cell(employee:Employee,day:Day){
+ if(!selecting.value){
+  if(view.value&&!view.value.lifecycle.approved_at&&kind.value!=='V2')emit('request',employee.id,day.date)
+  return
+ }
+ if(selected.value.length===2)selected.value=[]
+ selected.value.push({employee,day});preview.value=undefined;consent.value=false
+}
 function payload(){return {revision:props.revision,operational_revision:view.value.lifecycle.revision,actor:actor.value,consent:consent.value?[...new Set(changes.value.map(x=>x.employee_id))]:[],reason:reason.value,edits:changes.value.map(({employee_id,day,code})=>({employee_id,day,code}))}}
 async function check(){await run(async()=>{preview.value=await post(`/business/months/${props.monthId}/swap-preview`,payload())})}
 async function save(){await run(async()=>{await post(`/business/months/${props.monthId}/swap`,payload());message.value='Đã lưu đổi ca vào CSDL.';selecting.value=false;await load();emit('refresh')})}
