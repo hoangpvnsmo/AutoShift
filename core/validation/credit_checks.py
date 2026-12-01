@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from datetime import date, timedelta
 from core.data.calendar_utils import month_days, standard_credit
+from core.data.effective_staff import employee_on
 
 SHIFT_CODES = {'1', '2', '3'}
 NON_SHIFT_CODES = {'OFF', 'CT', 'DT', 'BKD'}
@@ -76,7 +77,8 @@ def request_map(data):
         c = r.code
         if c not in SHIFT_CODES | NON_SHIFT_CODES:
             raise ValueError(f'Requests: mã {c!r} không hỗ trợ ở bước 2.6.')
-        if c in SHIFT_CODES and int(c) not in ids[r.employee_id].allowed_shifts:
+        person=employee_on(data,ids[r.employee_id],r.day)
+        if c in SHIFT_CODES and (person.group=='INACTIVE' or int(c) not in person.allowed_shifts):
             raise ValueError(f'ID {r.employee_id}, {r.day}: ca cố định không được phép.')
         req[key] = c
     return req
@@ -137,6 +139,7 @@ def check_staffing(data, days, assignments):
     prev = {i for i in people if data.previous[i,previous] in SHIFT_CODES}
     errors = []
     for d in days:
+        leaders={e.id for e in data.employees if employee_on(data,e,d).is_leader and employee_on(data,e,d).group=='SHIFT'}
         current = set()
         for s in (1,2,3):
             ids = {i for i in people if assignments[i,d] == s}
@@ -146,7 +149,7 @@ def check_staffing(data, days, assignments):
                 errors.append(f'A03: {d}, ca {s}: thiếu phụ trách.')
             if len(ids & prev) < data.rules['min_previous_day_staff']:
                 errors.append(f'A07: {d}, ca {s}: thiếu người nối tiếp.')
-            if current & ids or any(s not in people[i].allowed_shifts for i in ids):
+            if current & ids or any(s not in employee_on(data,people[i],d).allowed_shifts or employee_on(data,people[i],d).group=='INACTIVE' for i in ids):
                 errors.append(f'A05/A06: {d}, ca {s}: trùng ca hoặc sai quyền.')
             current.update(ids)
         prev = current

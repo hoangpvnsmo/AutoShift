@@ -4,6 +4,7 @@ from datetime import timedelta
 from random import Random
 from time import perf_counter
 from core.data.calendar_utils import month_days
+from core.data.effective_staff import employee_on
 from core.validation.credit_checks import check_staffing, target_credit
 from core.validation.sequence_checks import check_sequences
 from core.validation.transition_checks import check_transitions
@@ -28,6 +29,7 @@ class ExchangeSearch:
             for e in f.data.employees:
                 if e.group!='SHIFT':continue
                 for d in days:
+                    if employee_on(f.data,e,d).group!='SHIFT':continue
                     k=e.id,d
                     if k not in context.requests and not frozen_cell(f.data,k,f.baseline,options.as_of,set(f.locks),allowed):self.modifiable.add(k)
         if options.max_changes==0:self.modifiable.clear()

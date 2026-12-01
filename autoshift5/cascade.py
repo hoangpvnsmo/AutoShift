@@ -80,7 +80,7 @@ def _key(metrics,options,active):
     return tuple(out)
 
 
-def solve_cascade(frames, frontier, options, *, root_fresh=False, direct_ids=(), minimum_size=1, emit=lambda *a:None, cancelled=lambda:False):
+def solve_cascade(frames, frontier, options, *, root_fresh=False, direct_ids=(), minimum_size=1, emit=lambda *a:None, cancelled=lambda:False, objective_factory=None):
     deadline=perf_counter()+options.budget;best=CascadeResult();uncertain=False
     for size in range(minimum_size,len(frames)+1):
         if cancelled():best.status='CANCELLED';return best
@@ -88,12 +88,23 @@ def solve_cascade(frames, frontier, options, *, root_fresh=False, direct_ids=(),
         if remaining<=.02:break
         right=frames[size] if size<len(frames) else frontier
         emit(f'Liên kết {size} tháng; tháng sau giữ nguyên: '+(f'{right.data.year}-{right.data.month:02d}' if right else 'chưa có lịch'))
-        linked=LinkedModel(frames[:size],right,options,root_fresh=root_fresh,direct_ids=direct_ids)
+        linked=LinkedModel(frames[:size],right,options,root_fresh=root_fresh,direct_ids=direct_ids,repair_terms=objective_factory is None,
+            quality=getattr(objective_factory,'quality_enabled',True))
+        if objective_factory:
+            linked.terms=objective_factory.terms(linked)
         # In FAST use a small window first, reserving time to expand on failure.
         end=deadline if size==len(frames) else min(deadline,perf_counter()+max(.2,remaining*.45))
-        incumbent=None;layers=[];outcome='UNKNOWN';checked=None
+        incumbent=None;layers=[];outcome='UNKNOWN';checked=None;custom_best=None
+        if objective_factory:
+            seed=getattr(objective_factory,'seed',None) or {k:c for f in frames[:size] for k,c in f.baseline.items()}
+            try:
+                checked=inspect_candidate(frames[:size],right,seed,options)
+                incumbent=seed;custom_best=seed
+            except ValueError:pass
         for n,(label,term) in enumerate(linked.terms):
             if cancelled():best.status='CANCELLED';return best
+            if objective_factory and incumbent is not None and n<2 and objective_factory.score(incumbent)[n]==0:
+                linked.model.add(term==0);layers.append(dict(layer=label,status='ZERO_LOWER_BOUND',value=0,bound=0));continue
             if incumbent is not None and isinstance(term,int):
                 layers.append(dict(layer=label,status='OPTIMAL',value=term,bound=term))
                 continue
@@ -118,6 +129,15 @@ def solve_cascade(frames, frontier, options, *, root_fresh=False, direct_ids=(),
             candidate={k:CODES[solver.value(v)-1] for k,v in linked.values.items()}
             checked=inspect_candidate(frames[:size],right,candidate,options,root_fresh=root_fresh,direct_ids=direct_ids)
             entries,boundaries,metrics=checked
+            if objective_factory:
+                actual=objective_factory.score(candidate)
+                expected=[int(solver.value(t)) for _,t in linked.terms]
+                if actual!=expected:raise ValueError('REPLAN: objective không khớp bộ tính độc lập.')
+                if custom_best is None or actual<objective_factory.score(custom_best):custom_best=candidate
+                incumbent=candidate;value=int(solver.value(term));linked.model.add(term==value)
+                layers.append(dict(layer=label,status=outcome,value=value,bound=solver.best_objective_bound))
+                emit('REPLAN',label,outcome,value)
+                continue
             expected=[]
             for j,group in enumerate(linked.groups):
                 row=[int(solver.value(t)) for t in group];expected.append(row if j==3 else row[0])
@@ -131,15 +151,19 @@ def solve_cascade(frames, frontier, options, *, root_fresh=False, direct_ids=(),
         if incumbent is None:
             uncertain|=outcome=='UNKNOWN'
             continue
+        if objective_factory:
+            incumbent=custom_best
+            checked=inspect_candidate(frames[:size],right,incumbent,options)
         entries,boundaries,metrics=checked
         proof=dict(status='FEASIBLE_WINDOW',r1_global_optimal=False,quality_proven=False,
             modeled_months=size,available_months=len(frames),right_fixed=right.month_id if right else None,layers=layers,
             objective='FUTURE_MONTHS' if root_fresh else 'ALL_MODELED_MONTHS')
-        if metrics['changed_cells']==0 or (size==len(frames) and layers and layers[0]['status']=='OPTIMAL'):
+        if objective_factory:proof.update(objective='REPLAN_ANNUAL_EXPOSURE',status='FEASIBLE_REPLAN')
+        if not objective_factory and (metrics['changed_cells']==0 or (size==len(frames) and layers and layers[0]['status']=='OPTIMAL')):
             proof.update(status='R1_OPTIMAL_WITHIN_HORIZON',r1_global_optimal=True,
                 optimality_scope=[f.month_id for f in frames],r1_certificate=layers[0],
                 reason='ZERO_LOWER_BOUND' if metrics['changed_cells']==0 else 'FULL_HORIZON_OPTIMAL')
-        if not best.entries or _key(metrics,options,linked.active)<_key(best.metrics,options,linked.active[:len(best.entries)]):
+        if not best.entries or (objective_factory.score(incumbent)<objective_factory.score({k:c for e in best.entries for k,c in e['codes'].items()}) if objective_factory else _key(metrics,options,linked.active)<_key(best.metrics,options,linked.active[:len(best.entries)])):
             best.entries,best.boundaries,best.metrics,best.proof=entries,boundaries,metrics,proof
         elif proof['r1_global_optimal'] and best.metrics['changed_cells']==metrics['changed_cells']:
             best.proof.update(status=proof['status'],r1_global_optimal=True,optimality_scope=proof['optimality_scope'],

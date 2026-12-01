@@ -90,6 +90,9 @@ def confirm_plan(service, plan_id, version_ids, expected_revision):
                     r.status,r.revision='APPLIED',r.revision+1
                     s.add(m.RequestRevision(request_id=r.id,revision=r.revision,payload={'status':'APPLIED','version_id':v.id}))
         plan.baseline_frozen=True
+        from .replan import record_initial
+        s.flush()
+        record_initial(s,plan)
         plan.status='PLANNED_INCOMPLETE' if any(r.hard_pending for _,_,r in checked) else 'PLANNED'
         audit(s,'ANNUAL_V0_FROZEN',plan.id,{'versions':version_ids})
         return dict(revision=revision(s),status=plan.status,version_ids=version_ids)

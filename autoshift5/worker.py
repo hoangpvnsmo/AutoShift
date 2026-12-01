@@ -36,6 +36,10 @@ class NoSolution(Exception):
 
 def execute(engine, job_id):
     with sessionmaker(engine)() as check:
+        if require(check,m.SolverRun,job_id).mode=='REPLAN':
+            from .replan_worker import execute_replan
+            return execute_replan(engine,job_id)
+    with sessionmaker(engine)() as check:
         linked=require(check,m.SolverRun,job_id).options.get('cascade',False)
     if linked:
         from .cascade_worker import execute_cascade
@@ -90,6 +94,9 @@ def execute(engine, job_id):
             if is_cancelled():
                 raise Cancelled()
             data, prefs = deserialize(spec['raw'])
+            if mode=='REPAIR':
+                from .repository import align_reference
+                baseline=align_reference(data,baseline,datetime.fromisoformat(options['as_of']))
             if previous_result:
                 prev_codes = previous_result['codes']
                 first = month_days(data.year, data.month)[0]

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from collections import Counter
 from core.validation.credit_checks import request_map, check_work_credit, target_credit, SHIFT_CODES, NON_SHIFT_CODES
 from core.data.calendar_utils import month_days
+from core.data.effective_staff import employee_on
 
 @dataclass(frozen=True)
 class AdminPolicy:
@@ -40,7 +41,7 @@ def validate_admin_requests(data):
     people={e.id:e for e in data.employees}
     fixed=Counter()
     for (i,d),code in req.items():
-        e=people[i]
+        e=employee_on(data,people[i],d)
         if e.group=='ADMIN' and code in SHIFT_CODES:
             if not admin_allowed(e,d,int(code),data,policy):
                 raise ValueError(f'ID {i}, {d}: ca ADMIN cố định trái chính sách huy động.')

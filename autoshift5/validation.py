@@ -3,6 +3,7 @@ from collections import Counter
 from dataclasses import replace
 from datetime import datetime, time, timedelta
 from core.data.calendar_utils import month_days, standard_credit
+from core.data.effective_staff import employee_on
 from core.objectives.rotation_checks import preferred_rest_minutes
 from core.validation.transition_checks import transition_config
 from validator.quality import validate_quality, score_vector
@@ -52,7 +53,8 @@ def repair_metrics(data, baseline, codes, *, direct_ids=(), as_of, published=Fal
     targets = {e.id: standard_credit(data) if e.target_credit is None else e.target_credit for e in data.employees}
     excess = lambda counts: sum(max(0, v-targets[i]) for i, v in counts.items())
     admin = {e.id for e in data.employees if e.group == 'ADMIN'}
-    supports = lambda cells: sum(c in SHIFT for (i, d), c in cells.items() if i in admin)
+    people={e.id:e for e in data.employees}
+    supports = lambda cells: sum(c in SHIFT for (i,d),c in cells.items() if employee_on(data,people[i],d).group=='ADMIN')
     new_short = short_events(data, codes) - short_events(data, baseline)
     quality = validate_quality(data, codes, prefs=prefs, work_policy=work_policy, source='repair_independent')
     q = score_vector(quality)

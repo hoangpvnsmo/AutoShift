@@ -72,6 +72,21 @@ class AnnualPlan(Base):
     __table_args__ = (CheckConstraint('year BETWEEN 1900 AND 2200'),)
 
 
+class AnnualRevision(Base):
+    """Full-year manifest of immutable versions; unchanged months share references."""
+    __tablename__ = 'annual_revisions'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey('annual_plans.id'), index=True)
+    number: Mapped[int] = mapped_column(Integer)
+    source_id: Mapped[int | None] = mapped_column(ForeignKey('annual_revisions.id'))
+    run_id: Mapped[str | None] = mapped_column(ForeignKey('solver_runs.id'))
+    effective_date: Mapped[date] = mapped_column(Date)
+    reason: Mapped[str] = mapped_column(Text)
+    versions: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (UniqueConstraint('plan_id','number'),UniqueConstraint('run_id'))
+
+
 class PlanningMonth(Base):
     __tablename__ = 'planning_months'
     id: Mapped[int] = mapped_column(primary_key=True)

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from core.validation.admin_checks import validate_admin_requests, admin_allowed
 from core.validation.credit_checks import check_work_credit, target_credit, SHIFT_CODES
 from core.constraints.credit_constraints import add_demand_constraints
+from core.data.effective_staff import employee_on
 
 @dataclass
 class WorkforceObjective:
@@ -22,13 +23,15 @@ class WorkforceObjective:
 def add_admin_constraints(ctx,data):
     policy,req=validate_admin_requests(data)
     for e in data.employees:
-        if e.group!='ADMIN': continue
+        if e.group!='ADMIN' and not data.rules.get('staff_changes'):continue
         for d in ctx.days:
+            person=employee_on(data,e,d)
+            if person.group!='ADMIN':continue
             for s in ctx.shifts:
-                if not admin_allowed(e,d,s,data,policy):
+                if not admin_allowed(person,d,s,data,policy):
                     ctx.model.add(ctx.x[e.id,d,s]==0)
         if policy.max_shifts is not None:
-            ctx.model.add(sum(ctx.worked[e.id,d] for d in ctx.days)<=policy.max_shifts)
+            ctx.model.add(sum(ctx.worked[e.id,d] for d in ctx.days if employee_on(data,e,d).group=='ADMIN')<=policy.max_shifts)
     return policy
 
 
@@ -50,7 +53,7 @@ def add_workforce_objective(ctx,data):
     _,req=validate_admin_requests(data)
     m=ctx.model; D=len(ctx.days)
     shift_ids=[e.id for e in data.employees if e.group=='SHIFT']
-    admin_ids=[e.id for e in data.employees if e.group=='ADMIN']
+    admin_ids=[e.id for e in data.employees if any(employee_on(data,e,d).group=='ADMIN' for d in ctx.days)]
     n,a=len(shift_ids),len(admin_ids)
     if not n: raise ValueError('Cần ít nhất một nhân sự SHIFT.')
     total,excess,missing,admin_t,admin_counts={},{},{},{},{}
@@ -58,16 +61,16 @@ def add_workforce_objective(ctx,data):
         i=e.id; target=target_credit(data,e)
         fixed=sum(req.get((i,d)) in {'CT','DT'} for d in ctx.days)
         t_vars=[]
-        if e.group=='ADMIN':
+        if i in admin_ids:
             for d in ctx.days:
                 t=m.new_bool_var(f'admin_T_{i}_{d:%Y%m%d}')
-                if d.weekday()<5 and d not in data.holidays and (i,d) not in req:
+                if employee_on(data,e,d).group=='ADMIN' and d.weekday()<5 and d not in data.holidays and (i,d) not in req:
                     m.add(t+ctx.worked[i,d]==1)
                 else:
                     m.add(t==0)
                 admin_t[i,d]=t; t_vars.append(t)
             admin_counts[i]=m.new_int_var(0,D,f'admin_count_{i}')
-            m.add(admin_counts[i]==sum(ctx.worked[i,d] for d in ctx.days))
+            m.add(admin_counts[i]==sum(ctx.worked[i,d] for d in ctx.days if employee_on(data,e,d).group=='ADMIN'))
         total[i]=m.new_int_var(0,D,f'credit_{i}')
         m.add(total[i]==sum(ctx.worked[i,d] for d in ctx.days)+fixed+sum(t_vars))
         excess[i]=m.new_int_var(0,D,f'excess_{i}')

@@ -38,6 +38,9 @@ def execute_cascade(engine,job_id):
                     fixed_policy=fixed.work_policy if fixed else None,snapshot_id=sid)
                 if ctx.get('frontier'):frontier=f
                 else:
+                    if f.baseline:
+                        from .repository import align_reference
+                        f.baseline=align_reference(data,f.baseline,datetime.fromisoformat(opts['as_of']))
                     frames.append(f)
                     for rid in ctx['request_ids']:direct.add(require(s,m.Request,rid).employee_id)
                 if ctx.get('frontier'):

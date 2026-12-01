@@ -239,7 +239,7 @@ class Service:
             a, b = require(s, m.ScheduleVersion, left), require(s, m.ScheduleVersion, right)
             if a.month_id != b.month_id:
                 raise ValueError('Chỉ so sánh phiên bản cùng tháng.')
-            changes = changed_cells(codes_for(s, left), codes_for(s, right))
+            changes = changed_cells(codes_for(s, left), codes_for(s, right),allow_roster_change=True)
             return dict(changed_cells=len(changes), changes=changes, before=validation_for(s, left), after=validation_for(s, right))
 
     def confirm(self, version_id, payload):

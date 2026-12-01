@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from uuid import uuid4
 from sqlalchemy import select, delete
 from core.data.calendar_utils import month_days, standard_credit
+from core.data.effective_staff import employee_on
 from validator.quality import validate_quality
 from . import models as m
 from .db import bump, revision, audit
@@ -70,6 +71,11 @@ def approved_guard(s, month_id):
 def repair_reference(s, month):
     """Legacy current schedules remain operational anchors, without guessing V1 approval."""
     row=s.get(m.BusinessSchedule,month.id)
+    if row and row.v0_id:
+        plan=s.get(m.ScheduleVersion,row.v0_id)
+        draft=s.get(m.ScheduleVersion,row.v1_id) if row.v1_id else None
+        if plan and plan.source=='REPLAN' and (not draft or draft.input_revision<plan.input_revision):
+            return plan.id,'V0_REPLAN'
     if row and row.v1_id:return row.v1_id,'V1_DRAFT'
     if month.current_version_id and month.current_version_id!=month.baseline_version_id:
         return month.current_version_id,'CURRENT_LEGACY'
@@ -136,7 +142,7 @@ def check_grid(data, codes, prefs, policy):
                 required = demands[d,shift] if family == 'staff' else data.rules['min_leaders_per_shift' if family == 'leader' else 'min_previous_day_staff']
                 known = True
                 if family == 'leader':
-                    members = [e.id for e in staff if e.group == 'SHIFT' and e.is_leader]
+                    members = [e.id for e in staff if employee_on(data,e,d).group == 'SHIFT' and employee_on(data,e,d).is_leader]
                 elif family == 'carry':
                     prev = d-timedelta(days=1)
                     source = data.previous if d == days[0] else codes

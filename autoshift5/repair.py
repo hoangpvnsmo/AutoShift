@@ -5,6 +5,7 @@ from time import perf_counter
 from ortools.sat.python import cp_model
 from core.model.engine_model import build_stage3
 from core.validation.credit_checks import request_map
+from core.data.effective_staff import employee_on
 from core.objectives.rotation_checks import preferred_rest_minutes
 from core.validation.transition_checks import transition_config
 from .domain import CODE_ID, CODES, assert_grid, numeric, LOCAL_TZ
@@ -55,7 +56,7 @@ def full_code_variables(ctx, data):
         i, d = key
         c = req.get(key)
         if c not in ('OFF', 'CT', 'DT', 'BKD'):
-            c = 'T' if people[i].group == 'ADMIN' and d.weekday()<5 and d not in data.holidays else 'OFF'
+            c = 'T' if employee_on(data,people[i],d).group == 'ADMIN' and d.weekday()<5 and d not in data.holidays else 'OFF'
         v = ctx.model.new_int_var(1, len(CODES), f'full_code_{i}_{d}')
         ctx.model.add(v == sum(CODE_ID[str(s)]*ctx.x[i, d, s] for s in ctx.shifts) + CODE_ID[c]*(1-worked))
         out[key] = v
@@ -98,7 +99,8 @@ def build_repair(data, baseline, *, options, scope, direct_ids=(), locks=(), ann
     base_totals = {e.id: sum(data.rules['work_credit'][baseline[e.id, d]] for d in ctx.days) for e in data.employees}
     from core.validation.credit_checks import target_credit
     base_excess = sum(max(0, base_totals[e.id]-target_credit(data, e)) for e in data.employees)
-    base_admin = sum(c in ('1', '2', '3') for (i, d), c in baseline.items() if any(e.id==i and e.group=='ADMIN' for e in data.employees))
+    people={e.id:e for e in data.employees}
+    base_admin = sum(c in ('1', '2', '3') for (i,d),c in baseline.items() if employee_on(data,people[i],d).group=='ADMIN')
     overtime = positive(sum(credit.excess.values())-base_excess, N*D, 'new_overtime')
     admin = positive(credit.admin_total-base_admin, N*D, 'new_admin')
     if options.no_admin_increase:

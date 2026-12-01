@@ -7,6 +7,7 @@ from math import gcd
 from core.data.calendar_utils import month_days, standard_credit
 from core.validation.credit_checks import request_map, target_credit
 from core.validation.transition_checks import transition_config
+from core.data.effective_staff import employee_on
 
 ONE=timedelta(days=1)
 SHIFT={'1','2','3'}
@@ -58,12 +59,13 @@ class YearMetrics:
             for e in data.employees:
                 if e.group!='SHIFT':continue
                 ratio=Fraction(target_credit(data,e),standard) if standard else Fraction(1)
-                eligible=[d for d in days if req.get((e.id,d)) not in ('OFF','CT','DT','BKD')]
+                eligible=[d for d in days if employee_on(data,e,d).group=='SHIFT' and req.get((e.id,d)) not in ('OFF','CT','DT','BKD')]
                 self.weights['total_shifts'][e.id]+=round(1000*len(eligible)*ratio)
                 self.weights['weekend_shifts'][e.id]+=round(1000*sum(d.weekday()>=5 for d in eligible)*ratio)
             for sat,sun,pairs,required in weekend_records(data,known):
                 for e in data.employees:
                     if e.group!='SHIFT':continue
+                    if any(employee_on(data,e,d).group!='SHIFT' for d in (sat,sun)):continue
                     i=e.id
                     if not all((i,d) in known for d in required):
                         self.pending.append(dict(employee_id=i,saturday=str(sat),sunday=str(sun)));continue
