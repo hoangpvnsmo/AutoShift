@@ -14,6 +14,7 @@ from core.engine.engine_config import EngineOptions, STAGES
 from core.engine.checkpoint import Checkpoint, fingerprints, write_checkpoint, active_vector
 from core.engine.objective_engine import active_layers
 from core.data.calendar_utils import month_days
+from core.data.overtime import enabled as overtime_enabled
 from validator.quality import score_vector
 from . import models as m
 from .db import make_engine, ROOT, revision, audit
@@ -143,10 +144,12 @@ def execute(engine, job_id):
                     from .repair_balance_context import right_frame
                     from .repair_balance import refine_repair,balanced_proof
                     with sessions() as s:right=right_frame(s,data)
+                    from .repair_balance_context import hydrate
+                    with sessions() as s:work_context=hydrate(s,options.get('repair_balance_context'),[data])
                     frame=CascadeFrame(spec['month_id'],data,prefs,baseline,baseline_id,status=baseline_meta['status'],
                         locks=tuple(locks),annual=annual_codes,work_policy=spec['policy'])
                     entries,_,metrics,balance=refine_repair([frame],right,r.codes,RepairOptions(**raw_opts),
-                        context=options.get('repair_balance_context'),extra=options.get('repair_balance_extra',2),
+                        context=work_context,extra=options.get('repair_balance_extra',2),
                         deadline=min(deadline,perf_counter()+budget*.35),emit=emit,cancelled=is_cancelled,
                         direct_ids={i for i,d in cells},boundary_check=check_boundary)
                     r.codes,r.report,r.metrics=entries[0]['codes'],entries[0]['report'],{**entries[0]['metrics'],'repair_balance':balance}
@@ -167,7 +170,8 @@ def execute(engine, job_id):
                 best = None
                 stalls = 0
                 max_passes = options.get('passes', 1) if mode=='RESUME' else 1
-                pass_end = min(deadline, perf_counter()+budget)
+                converted_month=mode=='FRESH' and overtime_enabled(data)
+                pass_end = min(deadline, perf_counter()+budget*(.7 if converted_month else 1))
                 for turn in range(max_passes):
                     remain = pass_end-perf_counter()
                     if remain <= .05 or is_cancelled():
@@ -221,6 +225,23 @@ def execute(engine, job_id):
                         for metric,value in row.items():target[metric]=target.get(metric,0)+value
                         person=next(e for e in data.employees if e.id==i)
                         target['_eligibility_history']=(*target.get('_eligibility_history',()),eligibility_record(data,person))
+                if converted_month:
+                    from .cascade_model import CascadeFrame
+                    from .repair_balance_context import right_frame,hydrate
+                    from .repair_balance import refine_repair
+                    with sessions() as s:
+                        right=right_frame(s,data)
+                        context=hydrate(s,options.get('repair_balance_context'),[data])
+                    locks=tuple((l['employee_id'],date.fromisoformat(l['day'])) for l in spec['raw']['_context']['locks'])
+                    frame=CascadeFrame(spec['month_id'],data,prefs,codes,None,locks=locks,annual=annual_codes,work_policy=spec['policy'])
+                    def check_generated(c):
+                        with sessions() as s:return Service(engine)._check_neighbors(s,data,c)
+                    entries,_,_,balance=refine_repair([frame],right,codes,
+                        RepairOptions(as_of=datetime.fromisoformat(options['as_of']) if options.get('as_of') else now(),budget=budget),
+                        context=context,extra=options.get('repair_balance_extra',2),deadline=deadline,emit=emit,cancelled=is_cancelled,
+                        boundary_check=check_generated)
+                    codes,report=entries[0]['codes'],entries[0]['report'];quality=score_vector(report)
+                    proof={**proof,'engine_prefix':0,'all_active_proven':False,'converted_month_balance':balance}
             boundary = None
             if previous_result:
                 boundary = boundary_report(previous_result['data'], previous_result['codes'], data, codes, prefs=prefs, work_policy=spec['policy'])

@@ -415,7 +415,8 @@ class Service:
                 snap = snapshot(s, month.id, context=context)
                 snapshots.append(snap.id)
             balance_context={}
-            if payload.mode=='REPAIR' and payload.repair_balance:
+            from .overtime import current_policy
+            if (payload.mode=='REPAIR' and payload.repair_balance) or (payload.mode=='FRESH' and current_policy(s)['enabled']):
                 from .repair_balance_context import capture_context
                 balance_context={'repair_balance_context':capture_context(s,months)}
             run = m.SolverRun(id=str(uuid4()), scope_key='workspace', month_id=payload.month_id,

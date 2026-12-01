@@ -30,6 +30,21 @@ def enqueue_balance(service,payload):
             locks=[dict(employee_id=l.employee_id,day=str(l.day)) for l in s.scalars(select(m.ScheduleLock).where(m.ScheduleLock.month_id==month.id))]
             context=dict(current_version=month.current_version_id,baseline=month.current_version_id,request_ids=[],
                 locks=locks,cascade_job_id=job_id,frontier=month is frontier,options=payload.model_dump(mode='json'))
+            from .overtime import current_policy,attach
+            from .repository import codes_for
+            if current_policy(s)['enabled'] and month is not frontier:
+                from .reopening import current as reopened
+                if reopened(s,month.id):raise Conflict('Hoàn tất V1 đang mở lại trước khi cân năm.')
+                row=s.get(m.BusinessSchedule,month.id)
+                context['baseline']=row.v1_id if row and row.approved_at else month.baseline_version_id
+                if not context['baseline']:raise Conflict('Thiếu V0 hiện hành cho phần kế hoạch năm.')
+                if row and row.approved_at:
+                    from .domain import deserialize
+                    from .business import operational_codes
+                    source=require(s,m.InputSnapshot,require(s,m.ScheduleVersion,row.v1_id).snapshot_id)
+                    data,prefs=deserialize(source.payload);data=attach(s,data)
+                    context['hard_baseline']=[[i,str(d),c] for (i,d),c in operational_codes(s,month.id).items()]
+                    snapshots.append(snapshot(s,month.id,data=data,prefs=prefs,context=context,work_policy=source.work_policy).id);continue
             snapshots.append(snapshot(s,month.id,context=context).id)
         first_allowed=date(plan.year,payload.balance_from_month,1)
         if payload.allowed_from:first_allowed=max(first_allowed,payload.allowed_from)

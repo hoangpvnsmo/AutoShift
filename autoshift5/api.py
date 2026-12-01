@@ -44,6 +44,8 @@ def create_app(db_path=None, *, start_workers=True):
     register(app, service)
     from .replan_api import register as register_replan
     register_replan(app, service, manager)
+    from .overtime_api import register as register_overtime
+    register_overtime(app,service)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=['localhost','127.0.0.1','testserver','[::1]'])
     origins = ['http://localhost:5173','http://127.0.0.1:5173','http://localhost:8765','http://127.0.0.1:8765']
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=['GET','POST','PUT','DELETE'], allow_headers=['Content-Type'])

@@ -5,6 +5,7 @@ from random import Random
 from time import perf_counter
 from core.data.calendar_utils import month_days
 from core.data.effective_staff import employee_on
+from core.data.overtime import cell_minutes
 from core.validation.credit_checks import check_staffing, target_credit
 from core.validation.sequence_checks import check_sequences
 from core.validation.transition_checks import check_transitions
@@ -62,6 +63,7 @@ class ExchangeSearch:
             if day.weekday()>=5:rows[i]['weekend_shifts']+=delta
             credit=data.rules['work_credit'][code]-data.rules['work_credit'][before]
             rows[i]['work']+=credit;monthly[i,frame]+=credit;affected_months.add((i,frame))
+            if ctx.converted.enabled:rows[i]['converted_minutes']+=cell_minutes(data,code)-cell_minutes(data,before)
             events.update(ctx.events_for[i,day])
             original=ctx.original[i,day]
             changed+=int(code!=original)-int(before!=original)
@@ -114,6 +116,10 @@ class ExchangeSearch:
 
 
 def balance_year(frames,frontier,options,*,window_months=3,emit=lambda *a:None,cancelled=lambda:False):
+    from core.data.overtime import enabled
+    if any(enabled(f.data) for f in frames):
+        from .overtime_balance import balance_converted_year
+        return balance_converted_year(frames,frontier,options,window_months=window_months,emit=emit,cancelled=cancelled)
     start=perf_counter();deadline=start+options.budget
     if not frames or any(not f.baseline for f in frames):raise ValueError('Cân năm cần lịch tham chiếu đầy đủ của mọi tháng.')
     # Whole-year counting must include the frozen history and the unmodified tail.

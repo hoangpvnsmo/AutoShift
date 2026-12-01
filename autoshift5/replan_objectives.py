@@ -14,6 +14,7 @@ from .repair import indicator_difference
 from .cascade_model import previous_with
 from validator.quality import validate_quality,score_vector
 from core.engine.engine_config import STAGES
+from core.data.overtime import ConvertedBalance
 
 METRICS=('total_shifts','work','shift_1','shift_2','shift_3','weekend','holiday')
 
@@ -41,6 +42,9 @@ class ReplanObjective:
                         if name=='holiday' and d not in data.holidays:continue
                         self.weights[name][e.id]+=round(1000*ratio)
         self.weights={name:normalized(dict(values)) for name,values in self.weights.items()}
+        self.converted=ConvertedBalance(self.all_frames,fair_prefix=self.fair_prefix)
+        if self.converted.enabled:
+            for name in METRICS:self.weights[name]=self.converted.adjusted_weights(self.weights[name])
         self.quality_enabled=any(self.active(f,tier) for f in frames for tier in range(1,9))
         self.labels=['OVERTIME','ADMIN']+[name+suffix for name in METRICS for suffix in ('_MAX','_SUM')]+['CHANGES','OTHER_PEOPLE','NEAR_MONTHS']
 
@@ -70,6 +74,7 @@ class ReplanObjective:
 
     def score(self,flat):
         counts,over,admin=self.counts(flat);out=[over,admin]
+        if self.converted.enabled:out.extend(self.converted.score(flat))
         for name in METRICS:out.extend(weighted_deviation(counts[name],self.weights[name]))
         quality=[]
         for f in self.frames:
@@ -106,6 +111,9 @@ class ReplanObjective:
                     if d.weekday()>=5:counts['weekend'][e.id]+=w-int(code in SHIFT)
                     if d in data.holidays:counts['holiday'][e.id]+=w-int(code in SHIFT)
         out=[('OVERTIME',over),('ADMIN',admin)]
+        if self.converted.enabled:
+            indices=list(range(len(self.ledger),len(self.all_frames)))
+            out.extend(self.converted.terms(linked,{},indices))
         for name in METRICS:
             weights=self.weights[name];W=sum(weights.values());total=sum(counts[name][i] for i in weights)
             cap=max(1,W*366*max(1,len(self.people)));dev=[]
@@ -128,6 +136,7 @@ class ReplanObjective:
 
     def report(self,flat):
         counts,over,admin=self.counts(flat)
+        converted=self.converted.counts(flat)
         actual={i:dict.fromkeys(METRICS,0) for i in self.people};participation=defaultdict(int)
         for f in self.all_frames:
             for e in f.data.employees:
@@ -137,7 +146,9 @@ class ReplanObjective:
                     for shift in (1,2,3):a['shift_'+str(shift)]+=int(c==str(shift))
                     a['weekend']+=int(c in SHIFT and d.weekday()>=5);a['holiday']+=int(c in SHIFT and d in f.data.holidays)
                     participation[e.id]+=int(employee_on(f.data,e,d).group=='SHIFT')
-        return dict(employees=[dict(employee_id=i,name=e.name,**actual[i],shift_days=participation[i],
+        return dict(employees=[dict(employee_id=i,name=e.name,**actual[i],shift_days=participation[i],converted_credit=converted.get(i,0)/self.converted.policy['minutes_per_credit'],
             fairness_counts={name:values[i] for name,values in counts.items()},
-            exposure={name:self.weights[name].get(i,0) for name in METRICS}) for i,e in self.people.items()],
-            overtime=over,admin=admin,score=self.score(flat))
+            exposure={**{name:self.weights[name].get(i,0) for name in METRICS},'converted_credit':self.converted.weights.get(i,0)}) for i,e in self.people.items()],
+            overtime=over,admin=admin,score=self.score(flat),
+            converted_minutes=self.converted.counts(flat) if self.converted.enabled else {},
+            minutes_per_credit=self.converted.policy['minutes_per_credit'])

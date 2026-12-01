@@ -6,5 +6,5 @@ import vi from 'element-plus/es/locale/lang/vi'
 import 'element-plus/dist/index.css'
 import App from './App.vue'
 import './style.css'
-const router=createRouter({history:createWebHistory(),routes:['/','/requests','/employees','/rules','/annual','/history'].map(path=>({path,component:{template:'<span />'}}))})
+const router=createRouter({history:createWebHistory(),routes:['/','/requests','/employees','/rules','/annual','/history','/overtime'].map(path=>({path,component:{template:'<span />'}}))})
 createApp(App).use(createPinia()).use(router).use(ElementPlus,{locale:vi}).mount('#app')

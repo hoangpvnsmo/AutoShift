@@ -56,6 +56,19 @@ def export_version(service, version_id, directory):
             if stored.get('repair'):
                 ws.cell(len(changes)+5,1,'Vector REPAIR')
                 ws.cell(len(changes)+5,2,str(stored['repair']['vector']))
+        from core.data.overtime import enabled,policy
+        if enabled(data):
+            from .overtime import breakdown
+            ws=wb.create_sheet('Cong quy doi')
+            header(ws,1,['ID','Nhân sự','Công cơ bản','TG ca (phút)','TG ngoài ca (phút)','Công TG','Tổng phút quy đổi','Tổng công quy đổi','Công chuẩn','Công vượt cơ bản'])
+            credit_rows=breakdown(data,codes)
+            for n,e in enumerate(data.employees,2):
+                row=credit_rows[e.id]
+                body(ws,n,[e.id,e.name,row['base_credit'],row['shift_extra_minutes'],row['outside_extra_minutes'],row['extra_credit'],row['converted_minutes'],row['total_converted_credit'],row['standard_credit'],max(0,row['base_credit']-row['standard_credit'])]);ws.cell(n,2).data_type='s'
+                for column in (6,8):ws.cell(n,column).number_format='0.000'
+            widths(ws,[10,28,18,18,22,18,22,24,18,22])
+            guide.append(['Định mức thêm giờ snapshot',str(policy(data))])
+            guide.append(['Nhiệm vụ snapshot (ID, revision)',str([(r['id'],r['revision']) for r in data.rules['overtime'].get('entries',[])])])
         buffer=BytesIO()
         wb.save(buffer)
         wb.close()

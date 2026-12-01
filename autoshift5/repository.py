@@ -77,7 +77,8 @@ def load_month(s: Session, month_id: int) -> tuple[MonthData, tuple]:
             for k in range(1,history_length(data)+1):
                 key=e.id,first-timedelta(days=k)
                 if key in confirmed:previous[key]=confirmed[key]
-    return data, validate_preferences(data, prefs)
+    from .overtime import attach
+    return attach(s,data), validate_preferences(data, prefs)
 
 
 def codes_for(s: Session, version_id: str) -> dict:

@@ -303,4 +303,6 @@ def metrics(data,codes,context=None):
             if not all((e.id,d) in known for d in required):pending+=1;continue
             full+=int(cell(sat)=='OFF' and cell(sun)=='OFF' and all(cell(d)!=k for d,k in pairs))
         out[e.id]=dict(shift_1=count['1'],shift_2=count['2'],shift_3=count['3'],total_shifts=sum(count[c] for c in SHIFT),work=work,target=target,overtime=max(0,work-target),weekend=sum(codes.get((e.id,d)) in SHIFT for d in days if d.weekday()>=5),holiday=sum(codes.get((e.id,d)) in SHIFT for d in data.holidays),full_weekends=full,full_weekends_pending=pending,admin_support=sum(count[c] for c in SHIFT) if e.group=='ADMIN' else 0,CT=count['CT'],DT=count['DT'],BKD=count['BKD'],OFF=count['OFF'],T=count['T'])
+    from .overtime import breakdown
+    for i,extra in breakdown(data,codes).items():out[i].update(extra)
     return out

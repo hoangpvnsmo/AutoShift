@@ -121,6 +121,8 @@ def annual_statistics(service, plan_id):
             month_rows[-1]['validation_status']=v.validation_status
             month_rows[-1]['version_status']=v.status
             data,_=deserialize(require(s,m.InputSnapshot,v.snapshot_id).payload)
+            from .overtime import attach
+            data=attach(s,data)
             codes=codes_for(s,vid)
             all_codes.update(codes)
             metric_frames.append(SimpleNamespace(month_id=month.id,data=data,baseline=codes))
@@ -191,6 +193,11 @@ def annual_statistics(service, plan_id):
                         target_weekend_lower=w['lower'],target_weekend_upper=w['upper'],
                         remaining_to_target_lower=max(0,t['lower']-row['elapsed_shifts']),
                         remaining_to_target_upper=max(0,t['upper']-row['elapsed_shifts']))
-        return dict(plan=row_dict(plan),months=month_rows,employees=list(totals.values()),personal=personal,
+        from .overtime import annual_report
+        work_credit=annual_report(s,plan.year)
+        credits={e['employee_id']:e for e in work_credit['employees']}
+        for row in totals.values():
+            if row['employee_id'] in credits:row.update(credits[row['employee_id']])
+        return dict(plan=row_dict(plan),months=month_rows,employees=list(totals.values()),personal=personal,work_credit=work_credit,
                     balance_summary=summary,
                     fairness='Cân năm ưu tiên tổng ca 1/2/3, ca T7/CN kể cả lễ, nghỉ trọn theo giờ thực. Mục tiêu điều chỉnh theo ngày khả dụng và tỷ lệ công chuẩn; bảo vệ lịch thực tế và lịch đã công bố.')
