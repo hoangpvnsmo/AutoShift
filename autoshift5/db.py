@@ -50,7 +50,24 @@ def install_guards(conn):
     conn.exec_driver_sql('DROP TRIGGER IF EXISTS business_approval_immutable')
     conn.exec_driver_sql("""CREATE TRIGGER business_approval_immutable BEFORE UPDATE ON business_schedules
         WHEN OLD.approved_at IS NOT NULL AND (NEW.v1_id IS NOT OLD.v1_id OR NEW.approved_at IS NOT OLD.approved_at OR NEW.approved_by IS NOT OLD.approved_by)
+        AND NOT (NEW.approved_at IS NULL AND NEW.approved_by IS NULL AND NEW.revision=OLD.revision+1
+          AND EXISTS (SELECT 1 FROM v1_reopens r WHERE r.month_id=OLD.month_id
+            AND r.source_version_id=OLD.v1_id AND r.draft_version_id=NEW.v1_id
+            AND r.source_approved_at=OLD.approved_at AND r.source_approved_by=OLD.approved_by
+            AND r.old_operational_revision=OLD.revision AND r.finalized_at IS NULL))
         BEGIN SELECT RAISE(ABORT, 'approved V1 is immutable'); END""")
+    # The table is added in migration 0005; earlier migrations also install guards.
+    if conn.exec_driver_sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='v1_reopens'").scalar():
+        conn.exec_driver_sql('CREATE UNIQUE INDEX IF NOT EXISTS one_open_v1_recovery ON v1_reopens(month_id) WHERE finalized_at IS NULL')
+        conn.exec_driver_sql("CREATE TRIGGER IF NOT EXISTS protect_v1_reopen_delete BEFORE DELETE ON v1_reopens BEGIN SELECT RAISE(ABORT, 'immutable recovery history'); END")
+        conn.exec_driver_sql("""CREATE TRIGGER IF NOT EXISTS protect_v1_reopen_update BEFORE UPDATE ON v1_reopens
+          WHEN OLD.finalized_at IS NOT NULL OR NEW.id IS NOT OLD.id OR NEW.month_id IS NOT OLD.month_id
+            OR NEW.source_version_id IS NOT OLD.source_version_id OR NEW.draft_version_id IS NOT OLD.draft_version_id
+            OR NEW.source_approved_at IS NOT OLD.source_approved_at OR NEW.source_approved_by IS NOT OLD.source_approved_by
+            OR NEW.old_operational_revision IS NOT OLD.old_operational_revision
+            OR NEW.operational_snapshot IS NOT OLD.operational_snapshot OR NEW.created_at IS NOT OLD.created_at
+            OR NEW.finalized_at IS NULL OR NEW.finalized_version_id IS NULL
+          BEGIN SELECT RAISE(ABORT, 'immutable recovery history'); END""")
     for action in ('UPDATE','DELETE'):
         conn.exec_driver_sql(f"CREATE TRIGGER IF NOT EXISTS protect_swap_log_{action.lower()} BEFORE {action} ON swap_logs BEGIN SELECT RAISE(ABORT, 'immutable swap audit'); END")
         conn.exec_driver_sql(f"CREATE TRIGGER IF NOT EXISTS protect_v1_publication_{action.lower()} BEFORE {action} ON v1_publications BEGIN SELECT RAISE(ABORT, 'immutable provisional release'); END")

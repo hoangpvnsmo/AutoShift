@@ -33,6 +33,12 @@ class Draft(BaseModel):
     version_id: str
 
 
+class Reopen(BaseModel):
+    revision: int
+    expected_v1_id: str
+    operational_revision: int
+
+
 def register(app: FastAPI, service):
     @app.get('/api/business/months/{month_id}/export')
     def export(month_id:int,kind:Literal['V0','V1','V2']='V0',published:bool=False):
@@ -55,6 +61,11 @@ def register(app: FastAPI, service):
         with service.sessions.begin() as s:
             row=b.lifecycle(s,month_id)
             state=row_dict(row)
+            from .reopening import current
+            recovery=current(s,month_id)
+            state['reopened']=bool(recovery)
+            state['recovery_history']=[{k:v for k,v in row_dict(r).items() if k!='operational_snapshot'} for r in s.scalars(select(m.V1Reopen).where(m.V1Reopen.month_id==month_id).order_by(m.V1Reopen.created_at.desc()))]
+            # V2 archives are available for audit through recovery history, not active assignments.
             from .publications import latest,selected_version
             publication=latest(s,month_id)
             state['preliminary_publication']=row_dict(publication) if publication else None
@@ -99,6 +110,23 @@ def register(app: FastAPI, service):
     @app.post('/api/business/months/{month_id}/approve')
     def approve(month_id:int,payload:Approval): return b.approve(service,month_id,payload)
 
+    @app.get('/api/business/months/{month_id}/reopen-preview')
+    def reopen_preview(month_id:int):
+        from .reopening import preview
+        return preview(service,month_id)
+
+    @app.post('/api/business/months/{month_id}/reopen')
+    def reopen(month_id:int,payload:Reopen):
+        from .reopening import reopen as perform
+        return perform(service,month_id,payload)
+
+    @app.get('/api/business/months/{month_id}/recovery/{recovery_id}')
+    def recovery_archive(month_id:int,recovery_id:str):
+        with service.sessions() as s:
+            record=require(s,m.V1Reopen,recovery_id)
+            if record.month_id!=month_id:raise ValueError('Bản lưu không thuộc tháng này.')
+            return row_dict(record)
+
     @app.post('/api/business/months/{month_id}/publish-preliminary')
     def publish_preliminary(month_id:int,payload:Revision):
         from .publications import publish
@@ -113,7 +141,8 @@ def register(app: FastAPI, service):
     @app.get('/api/business/months/{month_id}/swaps')
     def logs(month_id:int):
         with service.sessions() as s:
-            return [row_dict(x) for x in s.scalars(select(m.SwapLog).where(m.SwapLog.month_id==month_id).order_by(m.SwapLog.created_at.desc()))]
+            cutoff=max((r.old_operational_revision for r in s.scalars(select(m.V1Reopen).where(m.V1Reopen.month_id==month_id))),default=-1)
+            return [{**row_dict(x),'archived':x.after_revision<=cutoff} for x in s.scalars(select(m.SwapLog).where(m.SwapLog.month_id==month_id).order_by(m.SwapLog.created_at.desc()))]
 
     @app.get('/api/business/years/{year}')
     def year_metrics(year:int):

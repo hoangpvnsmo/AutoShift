@@ -3,7 +3,7 @@ from collections import Counter
 from dataclasses import replace
 from datetime import date, timedelta
 from uuid import uuid4
-from sqlalchemy import select
+from sqlalchemy import select, delete
 from core.data.calendar_utils import month_days, standard_credit
 from validator.quality import validate_quality
 from . import models as m
@@ -64,7 +64,7 @@ def boundary_codes(s, month):
 def approved_guard(s, month_id):
     row = s.get(m.BusinessSchedule, month_id)
     if row and row.approved_at:
-        raise Conflict('V1 đã phê duyệt và khóa. Chỉ đổi ca trên V2; không lập lại hoặc ghi đè V1.')
+        raise Conflict('V1 đã chốt. Dùng Lập V1 / REPAIR trên lịch để xác nhận mở lại trước khi lập lại.')
 
 
 def repair_reference(s, month):
@@ -182,14 +182,25 @@ def approve(service, month_id, payload):
         if not payload.actor.strip(): raise ValueError('Cần ghi người phê duyệt.')
         if not row.v1_id: raise ValueError('Chưa có V1 DRAFT; chạy REPAIR hoặc chọn bản nháp trước.')
         version = require(s,m.ScheduleVersion,row.v1_id)
+        if version.proof.get('requires_repair'):
+            raise Conflict('V1 vừa mở lại. Chạy REPAIR theo đầu vào hiện tại trước khi chốt.')
         if version.input_revision != payload.revision:
             raise Conflict('Đầu vào đã đổi sau khi lập V1. Chạy lại REPAIR trước khi phê duyệt.')
         data,prefs,codes,snap = frame(s,row,'V1')
         result = validate_proposal(s,row,codes)
         if not result['valid']: raise Conflict('Không phê duyệt: '+rejection_message(result))
-        # Inserts precede approval; V1 and its policy snapshot remain immutable afterwards.
+        from .reopening import current
+        recovery = current(s,month_id)
+        if recovery:
+            s.execute(delete(m.OperationalAssignment).where(m.OperationalAssignment.month_id==month_id))
+        elif operational_codes(s,month_id):
+            raise Conflict('V2 đã tồn tại ngoài quy trình mở lại V1; tải lại và kiểm tra.')
+        # Replacement is atomic with finalization; the prior V2 is archived by recovery.
         s.add_all(m.OperationalAssignment(month_id=month_id,employee_id=i,day=d,code=c) for (i,d),c in codes.items())
-        row.approved_at,row.approved_by,row.revision,row.updated_at = now(),payload.actor.strip(),1,now()
+        row.approved_at,row.approved_by,row.revision,row.updated_at = now(),payload.actor.strip(),row.revision+1,now()
+        if recovery:
+            recovery.finalized_version_id=version.id
+            recovery.finalized_at=row.approved_at
         month = require(s,m.PlanningMonth,month_id)
         month.current_version_id = version.id
         if version.status == 'DRAFT': version.status,version.confirmed_at = 'PUBLISHED',now()
@@ -198,8 +209,9 @@ def approve(service, month_id, payload):
                 req.status='APPLIED';req.revision+=1
                 s.add(m.RequestRevision(request_id=req.id,revision=req.revision,payload={'status':'APPLIED','version_id':version.id}))
         row.boundary_dirty=False
-        audit(s,'APPROVE_V1_CREATE_V2',month_id,dict(actor=payload.actor,version_id=version.id))
-        return dict(revision=revision(s),operational_revision=1,validation=result)
+        audit(s,'REFINALIZE_V1_REPLACE_V2' if recovery else 'APPROVE_V1_CREATE_V2',month_id,
+            dict(actor=payload.actor,version_id=version.id,recovery_id=recovery.id if recovery else None))
+        return dict(revision=revision(s),operational_revision=row.revision,validation=result)
 
 
 def swap(service, month_id, payload, commit=False):

@@ -314,3 +314,19 @@ class V1Publication(Base):
     input_revision: Mapped[int] = mapped_column(Integer)
     published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     __table_args__ = (UniqueConstraint('month_id','version_id'),)
+
+
+class V1Reopen(Base):
+    """Archive the prior official lifecycle before an explicitly confirmed replacement."""
+    __tablename__ = 'v1_reopens'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    month_id: Mapped[int] = mapped_column(ForeignKey('business_schedules.month_id'), index=True)
+    source_version_id: Mapped[str] = mapped_column(ForeignKey('schedule_versions.id'))
+    draft_version_id: Mapped[str] = mapped_column(ForeignKey('schedule_versions.id'))
+    source_approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    source_approved_by: Mapped[str] = mapped_column(String(200))
+    old_operational_revision: Mapped[int] = mapped_column(Integer)
+    operational_snapshot: Mapped[list] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    finalized_version_id: Mapped[str | None] = mapped_column(ForeignKey('schedule_versions.id'))
+    finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

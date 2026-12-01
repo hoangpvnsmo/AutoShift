@@ -34,6 +34,7 @@ def publish(service,month_id,payload):
         if row.approved_at:raise Conflict('V1 đã chốt. Công bố dự kiến chỉ dùng trước khi chốt V1.')
         if not row.v1_id:raise ValueError('Chạy REPAIR tạo V1 trước khi công bố dự kiến.')
         version=require(s,m.ScheduleVersion,row.v1_id)
+        if version.proof.get('requires_repair'):raise Conflict('Chạy REPAIR sau khi mở lại V1 trước khi công bố.')
         if version.status!='DRAFT':raise Conflict('Cần bản V1 nháp hiện hành để công bố dự kiến.')
         if version.input_revision!=payload.revision:raise Conflict('Đầu vào đã đổi sau khi lập V1; chạy REPAIR trước khi công bố bản cập nhật.')
         data,prefs,codes,snap=frame(s,row,'V1')

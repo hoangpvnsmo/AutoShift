@@ -18,6 +18,14 @@ Khi xem V1, chọn **V1 đang lập** hoặc **V1 đã công bố dự kiến**.
 
 ## Hai nguồn lịch sử
 
+### Nếu chốt nhầm V1
+
+Dùng lại nút **Lập V1 / REPAIR**, không có nút chính mới. Khi tháng đã chốt, hệ thống hiển thị người/thời gian chốt và số ô V2 đang khác V1 để xác nhận. Bấm **Hủy** không sửa dữ liệu. Bấm **Mở V1 và REPAIR** tạo bản nháp từ **V1 chốt gần nhất**, giữ nguyên V0 và mọi bản lịch cũ, rồi mở hộp REPAIR với revision mới nhất.
+
+Trong lúc lập lại, V2 tạm ngưng đổi ca. Bản sao ban đầu cần được REPAIR theo đầu vào hiện tại trước khi công bố/chốt. **Chốt lại thay toàn bộ V2 bằng V1 mới, không giữ các đổi ca V2 cũ.** Việc thay lịch và ghi nhận chốt diễn ra trong cùng transaction. Chốt lặp lại sau đó vẫn idempotent, không xóa những đổi ca phát sinh sau lần chốt mới.
+
+**Lịch sử mở lại V1** cho tải V1 cũ và xem dữ liệu V2 đã lưu trước khi mở lại. Nhật ký đổi ca cũ vẫn còn, được đánh dấu thuộc V2 cũ và không cho hoàn tác trên V2 mới. Revision vận hành tăng liên tục qua các lần mở/chốt lại; xác nhận từ cửa sổ cũ bị từ chối nếu V1/V2 hoặc đầu vào đã thay đổi. Quy tắc khóa ô, ca đã bắt đầu và kiểm tra biên tháng vẫn được giữ. Cơ sở dữ liệu thật không tự mở lại chỉ vì nâng cấp phần mềm.
+
 | Mục đích | Nguồn | Khi thiếu |
 |---|---|---|
 | Công bằng các tháng trước | V1 được phê duyệt rõ ràng | Cảnh báo tháng thiếu; không đoán V0 hoặc V1 DRAFT là lịch chính thức |
@@ -51,10 +59,10 @@ erDiagram
 ```
 
 - `business_schedules.month_id` là khóa chính: duy nhất một vòng đời nghiệp vụ hiện hành/tháng. V0/V1 trỏ vào các bản kỹ thuật bất biến; phê duyệt có thời điểm/người duyệt. Revision vận hành độc lập với revision đầu vào.
-- `operational_assignments`: khóa `(month_id, employee_id, day)`, sao chép một lần khi phê duyệt, cập nhật đúng các ô đổi. Engine hiện tại hỗ trợ một mã/người/ngày; mô hình này giữ đúng giới hạn đó.
+- `operational_assignments`: khóa `(month_id, employee_id, day)`, sao chép khi phê duyệt, cập nhật đúng các ô đổi; chỉ thay toàn bộ khi chốt lại sau quy trình mở V1 đã xác nhận. Engine hiện tại hỗ trợ một mã/người/ngày; mô hình này giữ đúng giới hạn đó.
 - `swap_logs`: chỉ lưu change set, actor, nhân sự đồng thuận, lý do, revision trước/sau; có trigger chống sửa/xóa nhật ký. Không sao chép cả tháng sau mỗi lần đổi.
 - SQLite writer lock và kiểm tra revision workspace + V2 ngăn ghi đè đồng thời. Lịch và audit commit cùng nhau. Bất kỳ lỗi nào đều rollback.
-- Các bảng `schedule_versions`, `input_snapshots`, cấu hình snapshot và phân công kỹ thuật cũ giữ nguyên. Trigger bổ sung không cho đổi tham chiếu V1/người duyệt/thời gian duyệt sau khi đã khóa.
+- Các bảng `schedule_versions`, `input_snapshots`, cấu hình snapshot và phân công kỹ thuật cũ giữ nguyên. Trigger chỉ cho bỏ trạng thái chốt khi đã ghi `v1_reopens` khớp V1, thông tin phê duyệt, revision V2 cũ và bản nháp mới. Bản ghi này lưu toàn bộ V2 cũ và không cho sửa/xóa dữ liệu lịch sử; chỉ cho bổ sung thông tin chốt lại một lần. Mỗi tháng chỉ có tối đa một lần mở lại chưa hoàn tất.
 
 ## API chính
 
@@ -64,6 +72,9 @@ erDiagram
 | POST | `/api/business/months/{id}/draft` | Chọn một bản DRAFT hợp lệ làm V1 |
 | POST | `/api/business/months/{id}/approve` | Khóa V1 và tạo V2 nguyên tử, idempotent |
 | POST | `/api/business/months/{id}/publish-preliminary` | Công bố V1 tham khảo, vẫn cho phép REPAIR; không tạo V2 |
+| GET | `/api/business/months/{id}/reopen-preview` | Thông tin V1 đã chốt và số ô V2 khác V1, chưa sửa lịch |
+| POST | `/api/business/months/{id}/reopen` | Xác nhận `{revision, expected_v1_id, operational_revision}`, lưu V2 cũ, tạo V1 nháp |
+| GET | `/api/business/months/{id}/recovery/{recovery_id}` | Tra cứu V2 và thông tin phê duyệt đã lưu trước lần mở lại |
 | POST | `/api/business/months/{id}/swap-preview` | Kiểm tra change set, không ghi lịch |
 | POST | `/api/business/months/{id}/swap` | Validate lại, ghi lịch và nhật ký nguyên tử |
 | GET | `/api/business/months/{id}/swaps` | Lịch sử đổi ca |
@@ -78,7 +89,7 @@ Ví dụ body đổi ca:
 
 Phê duyệt nhận `{revision, actor}`. Đổi trực tiếp dùng `direct_edit: true`, không bắt buộc lý do hoặc danh tính/đồng thuận nhập tay. Nhật ký ghi rõ nguồn **Nội bộ (chưa xác thực)** và không tự gán rằng các bên đã xác nhận đồng thuận. API kiểu cũ (`direct_edit: false`) vẫn kiểm tra danh sách đồng thuận như trước. Hệ thống chưa có xác thực hoặc phân quyền admin/approver/employee/viewer cho nhiều người dùng.
 
-Công bố dự kiến nhận `{revision}` và chỉ tạo bản ghi `v1_publications` tham chiếu bản nháp bất biến. Không tăng revision đầu vào chỉ vì công bố metadata, vì thao tác đó không thay đổi yêu cầu hoặc phân công. Truy vấn `?kind=V1&published=true` và xuất Excel với cùng tham số lấy đúng bản đã công bố. Migration `0004` bổ sung bảng công bố và giữ nguyên khóa V1 sau khi chốt. Không có cơ chế mở lại V1 đã chốt hoặc tự xóa/ghép lại V2 trong luồng này.
+Công bố dự kiến nhận `{revision}` và chỉ tạo bản ghi `v1_publications` tham chiếu bản nháp bất biến. Không tăng revision đầu vào chỉ vì công bố metadata, vì thao tác đó không thay đổi yêu cầu hoặc phân công. Truy vấn `?kind=V1&published=true` và xuất Excel với cùng tham số lấy đúng bản đã công bố. Migration `0004` bổ sung bảng công bố; migration `0005` bổ sung lịch sử mở lại V1, giữ nguyên toàn bộ dữ liệu cũ. Mở lại là thao tác xác nhận riêng qua nút REPAIR; chỉ chốt lại mới thay V2.
 
 ## Migration và Windows / VS Code
 

@@ -1,30 +1,31 @@
 /* Isolated developer test server only. Never points to the user's production database. */
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const fs=require('fs');
+const base=process.env.AUTOSHIFT_E2E_URL||'http://127.0.0.1:8877';
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined});
  try{
  const page=await browser.newPage({viewport:{width:1680,height:1050}}),errors=[];
  page.on('pageerror',e=>errors.push(String(e)));
- await page.goto('http://127.0.0.1:8877');
+ await page.goto(base);
  const panel=page.locator('.business-panel');
  await panel.getByRole('combobox',{name:'Loại lịch'}).selectOption('V1');
  await page.waitForFunction(()=>document.querySelector('.business-panel')?.getAttribute('aria-busy')==='false');
  await panel.getByRole('button',{name:'Công bố dự kiến',exact:true}).click();
  await panel.getByRole('combobox',{name:'Bản V1 đang xem'}).waitFor();
- let v2=await (await page.request.get('http://127.0.0.1:8877/api/business/months/1?kind=V2')).json();
+ let v2=await (await page.request.get(base+'/api/business/months/1?kind=V2')).json();
  if(v2.calendar)throw Error('Provisional publication must not create V2');
- const req=await (await page.request.post('http://127.0.0.1:8877/api/requests/batch',{data:{revision:1,employee_ids:[8],from_date:'2028-01-07',to_date:'2028-01-07',code:'OFF',status:'APPROVED'}})).json();
- const job=await (await page.request.post('http://127.0.0.1:8877/api/jobs',{data:{revision:2,mode:'REPAIR',month_id:1,request_ids:req.requests.map(r=>r.id),as_of:'2027-12-01T00:00:00+07:00',budget:8,repair_balance:false}})).json();
+ const req=await (await page.request.post(base+'/api/requests/batch',{data:{revision:1,employee_ids:[8],from_date:'2028-01-07',to_date:'2028-01-07',code:'OFF',status:'APPROVED'}})).json();
+ const job=await (await page.request.post(base+'/api/jobs',{data:{revision:2,mode:'REPAIR',month_id:1,request_ids:req.requests.map(r=>r.id),as_of:'2027-12-01T00:00:00+07:00',budget:8,repair_balance:false}})).json();
  let finished;
  for(let attempt=0;attempt<120;attempt++){
-  finished=await(await page.request.get('http://127.0.0.1:8877/api/jobs/'+job.id)).json();
+  finished=await(await page.request.get(base+'/api/jobs/'+job.id)).json();
   if(['SUCCEEDED','FAILED','INFEASIBLE','UNKNOWN','STALE','BOUNDARY_CONFLICT','CANCELLED'].includes(finished.status))break;
   await new Promise(resolve=>setTimeout(resolve,250));
  }
  if(finished.status!=='SUCCEEDED')throw Error(JSON.stringify(finished));
- const published=await(await page.request.get('http://127.0.0.1:8877/api/business/months/1?kind=V1&published=true')).json();
- const working=await(await page.request.get('http://127.0.0.1:8877/api/business/months/1?kind=V1')).json();
+ const published=await(await page.request.get(base+'/api/business/months/1?kind=V1&published=true')).json();
+ const working=await(await page.request.get(base+'/api/business/months/1?kind=V1')).json();
  const cell=c=>c.calendar.assignments.find(a=>a.employee_id===8&&a.day==='2028-01-07').code;
  if(cell(published)!=='2'||cell(working)!=='OFF')throw Error('Published reference was changed by REPAIR');
  await page.locator('.topbar').getByRole('button',{name:'Tải lại',exact:true}).click();
@@ -34,10 +35,11 @@ const fs=require('fs');
  await page.waitForFunction(()=>document.querySelector('.business-panel')?.getAttribute('aria-busy')==='false');
  await panel.getByRole('button',{name:'Chốt V1',exact:true}).click();
  await panel.getByLabel('Người phê duyệt').fill('E2E Leader');
- await panel.getByRole('button',{name:'Chốt V1 và tạo V2',exact:true}).click();
+ await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/business/months/1/approve')&&r.status()===200),panel.getByRole('button',{name:'Chốt V1 và tạo V2',exact:true}).click()]);
  await panel.locator('.bs-edit-hint').waitFor();
+ await page.waitForFunction(()=>document.querySelector('.sidebar-bottom')?.textContent.includes('revision 3')&&!document.querySelector('.topbar .is-loading'));
  await page.waitForFunction(()=>document.querySelector('.business-panel')?.getAttribute('aria-busy')==='false');
- const before=await (await page.request.get('http://127.0.0.1:8877/api/business/years/2028')).json();
+ const before=await (await page.request.get(base+'/api/business/years/2028')).json();
  if(await panel.locator('tfoot tr').count()!==9)throw Error('Expected 9 aligned validation rows');
  await panel.locator('[data-employee="7"][data-day="2028-01-01"]').click();
  await panel.locator('.inline-code-editor').selectOption('OFF');
@@ -48,13 +50,52 @@ const fs=require('fs');
  await page.waitForFunction(()=>[...document.querySelectorAll('.business-panel button')].some(b=>b.textContent.startsWith('Lưu thay đổi')&&!b.disabled));
  await panel.getByRole('button',{name:/Lưu thay đổi/}).click();
  await panel.getByRole('status').filter({hasText:'Đã lưu đổi ca'}).waitFor();
- const after=await (await page.request.get('http://127.0.0.1:8877/api/business/years/2028')).json();
+ const after=await (await page.request.get(base+'/api/business/years/2028')).json();
  if(JSON.stringify(before)!==JSON.stringify(after))throw Error('V2 contaminated annual fairness');
  await page.reload();await panel.getByRole('combobox',{name:'Loại lịch'}).selectOption('V2');
  await page.waitForFunction(()=>document.querySelector('.business-panel [data-employee="10"][data-day="2028-01-01"] .original-code')?.textContent==='2');
+ // The existing Repair button recovers a finalized V1, with an explicit cancellable confirmation.
+ const official=await(await page.request.get(base+'/api/business/months/1?kind=V2')).json();
+ const repairButton=panel.getByRole('button',{name:'Lập V1 / REPAIR',exact:true});
+ await repairButton.click();
+ let recoveryDialog=page.getByRole('dialog',{name:'Mở lại V1 đã chốt',exact:true});
+ await recoveryDialog.waitFor();
+ await recoveryDialog.getByRole('button',{name:'Hủy',exact:true}).click();
+ const unchanged=await(await page.request.get(base+'/api/business/months/1?kind=V2')).json();
+ if(unchanged.lifecycle.revision!==official.lifecycle.revision||!unchanged.lifecycle.approved_at)throw Error('Cancel changed the approved schedule');
+ await repairButton.click();await recoveryDialog.waitFor();
+ await recoveryDialog.getByRole('button',{name:'Mở V1 và REPAIR',exact:true}).click();
+ await page.getByRole('button',{name:'Bắt đầu Solver',exact:true}).waitFor();
+ const reopened=await(await page.request.get(base+'/api/business/months/1?kind=V1')).json();
+ if(!reopened.lifecycle.reopened||reopened.calendar.assignments.find(a=>a.employee_id===7&&a.day==='2028-01-01').code!=='2')throw Error('Recovery did not start from V1');
+ let repairRequest;
+ page.on('request',r=>{if(r.url().endsWith('/api/jobs')&&r.method()==='POST')repairRequest=r.postDataJSON()});
+ await page.getByRole('button',{name:'Bắt đầu Solver',exact:true}).click();
+ let newJob;
+ for(let attempt=0;attempt<160;attempt++){
+  const jobs=await(await page.request.get(base+'/api/jobs')).json();
+  newJob=jobs.find(j=>j.id!==job.id);
+  if(newJob&&['SUCCEEDED','FAILED','INFEASIBLE','UNKNOWN','STALE','BOUNDARY_CONFLICT','CANCELLED'].includes(newJob.status))break;
+  await new Promise(resolve=>setTimeout(resolve,250));
+ }
+ if(newJob?.status!=='SUCCEEDED')throw Error(JSON.stringify(newJob));
+ if(repairRequest?.revision!==5||repairRequest?.baseline_version_id!==reopened.lifecycle.v1_id||repairRequest?.cascade)throw Error('Repair used stale revision or baseline: '+JSON.stringify(repairRequest));
+ await page.locator('.topbar').getByRole('button',{name:'Tải lại',exact:true}).click();
+ await panel.getByRole('combobox',{name:'Loại lịch'}).selectOption('V1');
+ await page.waitForFunction(()=>document.querySelector('.business-panel')?.getAttribute('aria-busy')==='false');
+ await panel.getByRole('button',{name:'Chốt V1',exact:true}).click();
+ await panel.getByLabel('Người phê duyệt').fill('E2E Re-finalizer');
+ await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/business/months/1/approve')&&r.status()===200),panel.getByRole('button',{name:'Chốt V1 và tạo V2',exact:true}).click()]);
+ await page.waitForFunction(()=>document.querySelector('.business-panel [data-employee="7"][data-day="2028-01-01"] .original-code')?.textContent==='2');
+ await page.waitForFunction(()=>document.querySelector('.business-panel')?.getAttribute('aria-busy')==='false'&&!document.querySelector('.business-panel .bs-alert:not(.is-success):not(.is-error)'));
+ const finalV1=await(await page.request.get(base+'/api/business/months/1?kind=V1')).json();
+ const finalV2=await(await page.request.get(base+'/api/business/months/1?kind=V2')).json();
+ if(JSON.stringify(finalV1.calendar.assignments)!==JSON.stringify(finalV2.calendar.assignments))throw Error('Finalization did not fully replace V2');
+ await panel.getByText('Lịch sử đổi ca',{exact:false}).click();
+ if(!await panel.getByRole('button',{name:'Hoàn tác có kiểm tra',exact:true}).isDisabled())throw Error('Archived swap is undoable');
  await page.screenshot({path:'artifacts/business_upgrade/browser-v2.png',fullPage:true});
  if(errors.length)throw Error(errors.join('\n'));
- fs.writeFileSync('artifacts/business_upgrade/browser-e2e.json',JSON.stringify({passed:true,errors,checks:9,preliminary_publication:true,repair_after_publication:true,published_reference_immutable:true,republish:true,v2_only_after_finalization:true,approval:true,swap:true,direct_cell_edit:true,automatic_validation:true,invalid_partial_blocked:true,refresh_persistence:true,annual_fairness_isolation:true},null,2));
+ fs.writeFileSync('artifacts/business_upgrade/browser-e2e.json',JSON.stringify({passed:true,errors,checks:9,preliminary_publication:true,repair_after_publication:true,published_reference_immutable:true,republish:true,v2_only_after_finalization:true,approval:true,swap:true,direct_cell_edit:true,automatic_validation:true,invalid_partial_blocked:true,refresh_persistence:true,annual_fairness_isolation:true,cancel_reopen_readonly:true,reopen_from_v1:true,repair_uses_fresh_revision:true,refinalize_replaces_v2:true,archived_swap_undo_disabled:true},null,2));
  console.log('PASS: approval, 9 checks, swap, reload persistence, annual fairness isolation');
- }finally{await browser.close()}
+ }catch(error){const page=browser.contexts()[0]?.pages()[0];if(page)await page.screenshot({path:'artifacts/business_upgrade/browser-failure.png',fullPage:true});throw error}finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
