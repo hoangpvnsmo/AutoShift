@@ -95,6 +95,18 @@ Rollback: dừng app, khôi phục **bản sao đã kiểm tra** vào một đư
 
 ## Kiểm chứng và giới hạn
 
+### Tạm tắt kiểm tra giờ CT/ĐT/hành chính
+
+Theo yêu cầu quản lý, có thể tạm dừng riêng `B_WORK_TIME` bằng cấu hình `validate_nonshift_work_time: false`. Validator ghi **NOT_APPLICABLE / TẠM TẮT**, không báo giả là đã kiểm tra đạt. B02/B04 và các hard rules ca trực khác vẫn hoạt động. Snapshot V0/V1 cũ giữ nguyên; bản V1 nháp được tạo revision kỹ thuật mới với cùng phân công để kiểm tra lại theo chính sách mới, không chạy Solver và không tự phê duyệt.
+
+```powershell
+.\.venv\Scripts\python.exe -m autoshift5.validation_policy --work-time off
+# Bật lại khi đã thống nhất giờ làm và ngưỡng nghỉ:
+.\.venv\Scripts\python.exe -m autoshift5.validation_policy --work-time on
+```
+
+Mặc định áp dụng các tháng trong workspace; thêm `--month-id <id>` để giới hạn tháng. Công cụ sao lưu CSDL trước khi đổi, lưu audit và không chạy khi có Solver hoạt động. Nếu phân công nháp không còn đáp ứng các yêu cầu hiện tại, cần REPAIR lại; việc tắt rule không bỏ qua các lỗi khác. Bật lại sẽ kiểm tra nghiêm ngặt các đầu vào/bản nháp mới; lịch đã phê duyệt tiếp tục sử dụng snapshot chính sách của chính lịch đó.
+
 Kết quả audit/benchmark: [BUSINESS_UPGRADE_REPORT.md](BUSINESS_UPGRADE_REPORT.md). Các script tái hiện nằm trong `scripts/benchmark_business.py` và `scripts/e2e_business.cjs`; unit/integration test trong `tests/test_business_lifecycle.py` và component tests.
 
 Triển khai này phục vụ desktop localhost. Chưa có đăng nhập, token/session và phân quyền nhiều người dùng. Chưa hỗ trợ người dùng tự đổi xuyên hai tháng trong một giao dịch web; thay đổi gây lỗi tháng sau đã công bố bị chặn. Cần dùng luồng quản trị phối hợp thay vì tự động sửa V1 đã khóa. Các lịch cũ thiếu chứng cứ phê duyệt phải được rà soát, không tự đánh dấu đã duyệt. Thời gian CT/DT/T chưa khai báo đủ trong policy vẫn có thể làm Validator trả INCOMPLETE và chặn phê duyệt.

@@ -56,6 +56,7 @@ def register(app: FastAPI, service):
             if not (row.v0_id if kind=='V0' else row.v1_id) or (kind=='V2' and not row.approved_at):
                 return dict(lifecycle=state,calendar=None)
             data,prefs,codes,snap=b.frame(s,row,kind)
+            state['disabled_validation_rules']=['B_WORK_TIME'] if data.rules.get('validate_nonshift_work_time') is False else []
             prior_months=s.scalars(select(m.PlanningMonth).where(m.PlanningMonth.year==data.year,m.PlanningMonth.month<data.month)).all()
             approved_prior={x.month for x in prior_months if (s.get(m.BusinessSchedule,x.id) and s.get(m.BusinessSchedule,x.id).approved_at)}
             state['approved_history_gaps']=sorted(set(range(1,data.month))-approved_prior)
