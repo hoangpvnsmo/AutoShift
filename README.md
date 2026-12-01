@@ -1,4 +1,17 @@
-# AutoShift 4.8 — Clean Release
+# AutoShift 5.0 — Lịch nghiệp vụ V0 / V1 / V2
+
+Ứng dụng web nội bộ quản lý kế hoạch năm, REPAIR tháng và đổi ca. Engine gốc và Independent Validator được giữ nguyên. Hướng dẫn đầy đủ: [Vận hành V0/V1/V2](docs/BUSINESS_LIFECYCLE.md).
+
+- **V0**: kế hoạch năm đã xác nhận, làm nền cho lịch tháng.
+- **V1**: bản tháng DRAFT từ REPAIR; phê duyệt sẽ khóa V1 và tạo V2 trong cùng transaction.
+- **V2**: lịch vận hành cho phép đổi ca hợp lệ, lưu trực tiếp vào SQLite và có nhật ký. V2 không tham gia thống kê công bằng năm.
+- Công bằng: V1 đã duyệt + dự báo V0 chưa duyệt. Biên tháng: đuôi V2 tháng trước; mặc định 5 ngày theo hard rules. Cửa sổ chất lượng E05 có thể cần thêm dữ liệu.
+
+Chạy trên Windows/VS Code: mở thư mục, chạy `.\setup_autoshift.ps1` khi cài mới, rồi `.\start_autoshift.ps1`; truy cập `http://127.0.0.1:8765`. Khi nâng cấp CSDL có sẵn, sao lưu trước theo hướng dẫn trong tài liệu. Tất cả chức năng mới nằm trên branch `feature/business-v0-v1-v2`.
+
+**Giới hạn truy cập:** chế độ localhost chưa có đăng nhập và phân quyền nhiều người dùng. Người phê duyệt và sự đồng thuận được khai báo, không phải danh tính đã xác thực. Không mở cổng ứng dụng ra mạng để dùng như hệ thống phân quyền hoàn chỉnh.
+
+## Engine 4.8 và dữ liệu gốc
 
 Bản source hoàn chỉnh, tái cấu trúc từ chính thư mục AutoShift 4.7.5 người dùng gửi. Không phải patch. Không bổ sung hoặc thay đổi rule nghiệp vụ, thứ tự ưu tiên hay chiến lược tối ưu. Chưa phải phiên bản ban hành lịch chính thức.
 

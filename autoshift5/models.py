@@ -269,3 +269,37 @@ class ImportRecord(Base):
     digest: Mapped[str] = mapped_column(String(64), primary_key=True)
     month_id: Mapped[int] = mapped_column(ForeignKey('planning_months.id'))
     report: Mapped[dict] = mapped_column(JSON)
+
+
+class BusinessSchedule(Base):
+    """One business lifecycle per month; technical solver versions stay append-only."""
+    __tablename__ = 'business_schedules'
+    month_id: Mapped[int] = mapped_column(ForeignKey('planning_months.id'), primary_key=True)
+    v0_id: Mapped[str | None] = mapped_column(ForeignKey('schedule_versions.id'))
+    v1_id: Mapped[str | None] = mapped_column(ForeignKey('schedule_versions.id'))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    approved_by: Mapped[str | None] = mapped_column(String(200))
+    revision: Mapped[int] = mapped_column(default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    boundary_dirty: Mapped[bool] = mapped_column(default=False)
+
+
+class OperationalAssignment(Base):
+    __tablename__ = 'operational_assignments'
+    month_id: Mapped[int] = mapped_column(ForeignKey('business_schedules.month_id'), primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey('employees.id'), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    code: Mapped[str] = mapped_column(ForeignKey('work_codes.code'))
+
+
+class SwapLog(Base):
+    __tablename__ = 'swap_logs'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    month_id: Mapped[int] = mapped_column(ForeignKey('business_schedules.month_id'), index=True)
+    actor: Mapped[str] = mapped_column(String(200))
+    consent: Mapped[list] = mapped_column(JSON)
+    reason: Mapped[str] = mapped_column(Text, default='')
+    changes: Mapped[list] = mapped_column(JSON)
+    before_revision: Mapped[int] = mapped_column(Integer)
+    after_revision: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

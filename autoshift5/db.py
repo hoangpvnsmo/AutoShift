@@ -47,6 +47,11 @@ def initialize(engine):
 
 
 def install_guards(conn):
+    conn.exec_driver_sql("""CREATE TRIGGER IF NOT EXISTS business_approval_immutable BEFORE UPDATE ON business_schedules
+        WHEN OLD.approved_at IS NOT NULL AND (NEW.v1_id IS NOT OLD.v1_id OR NEW.approved_at IS NOT OLD.approved_at OR NEW.approved_by IS NOT OLD.approved_by)
+        BEGIN SELECT RAISE(ABORT, 'approved V1 is immutable'); END""")
+    for action in ('UPDATE','DELETE'):
+        conn.exec_driver_sql(f"CREATE TRIGGER IF NOT EXISTS protect_swap_log_{action.lower()} BEFORE {action} ON swap_logs BEGIN SELECT RAISE(ABORT, 'immutable swap audit'); END")
     for table in ('schedule_assignments', 'input_snapshots', 'rule_profiles', 'schedule_changes'):
         for action in ('UPDATE', 'DELETE'):
             conn.exec_driver_sql(f"CREATE TRIGGER IF NOT EXISTS protect_{table}_{action.lower()} BEFORE {action} ON {table} BEGIN SELECT RAISE(ABORT, 'immutable history'); END")

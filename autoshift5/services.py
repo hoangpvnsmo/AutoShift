@@ -244,6 +244,8 @@ class Service:
 
     def confirm(self, version_id, payload):
         with self.sessions.begin() as s:
+            from .business import approved_guard
+            approved_guard(s, require(s,m.ScheduleVersion,version_id).month_id)
             bump(s, payload.revision)
             v = require(s, m.ScheduleVersion, version_id)
             context=require(s,m.InputSnapshot,v.snapshot_id).payload.get('_context',{})
@@ -291,7 +293,8 @@ class Service:
             v = require(s, m.ScheduleVersion, other.current_version_id)
             snap = require(s, m.InputSnapshot, v.snapshot_id)
             od, op = deserialize(snap.payload)
-            oc = codes_for(s, v.id)
+            from .business import boundary_codes
+            oc,_ = boundary_codes(s, other)
             r = boundary_report(od, oc, data, codes, prefs=(), work_policy=None) if side=='left' else boundary_report(data, codes, od, oc, prefs=op, work_policy=snap.work_policy)
             if r['errors']:
                 findings=[f for rule in r['report']['rules'] for f in rule['findings'] if f['severity']=='ERROR']
@@ -360,6 +363,9 @@ class Service:
                     raise ValueError('Dữ liệu tương lai phải xác nhận hoặc có giả định rõ ràng.')
             else:
                 months = [require(s, m.PlanningMonth, payload.month_id)]
+                from .business import approved_guard, lifecycle
+                approved_guard(s, months[0].id)
+                lifecycle(s, months[0].id)
             # FRESH is the explicit choice to rebuild the whole month using all
             # approved inputs. RESUME remains a quality-only continuation; new
             # requests on a confirmed schedule should normally use REPAIR.
@@ -368,6 +374,10 @@ class Service:
                 if s.scalar(select(m.Request.id).where(m.Request.day.between(days[0],days[-1]),m.Request.status=='APPROVED').limit(1)):
                     raise Conflict('Lịch nền đã có yêu cầu mới chưa áp dụng. Dùng REPAIR để bảo toàn ổn định của lịch.')
             baseline = payload.baseline_version_id or (months[0].current_version_id if payload.mode in ('RESUME','REPAIR') else None)
+            if payload.mode in ('RESUME','REPAIR'):
+                business=s.get(m.BusinessSchedule,months[0].id)
+                if business:
+                    baseline=payload.baseline_version_id or business.v1_id or business.v0_id or baseline
             if payload.mode in ('RESUME','REPAIR') and baseline is None:
                 raise ValueError('Chế độ này cần một phiên bản tham chiếu đầy đủ mã.')
             if baseline and require(s, m.ScheduleVersion, baseline).month_id != months[0].id:

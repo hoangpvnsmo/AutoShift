@@ -40,6 +40,8 @@ def create_app(db_path=None, *, start_workers=True):
     app = FastAPI(title='AutoShift 5.0', version='5.0.0', lifespan=lifespan,
                   description='Quản lý lịch trực tại localhost. Solver tạo bản nháp; xác nhận là thao tác riêng.')
     app.state.service, app.state.jobs = service, manager
+    from .business_api import register
+    register(app, service)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=['localhost','127.0.0.1','testserver','[::1]'])
     origins = ['http://localhost:5173','http://127.0.0.1:5173','http://localhost:8765','http://127.0.0.1:8765']
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=['GET','POST','PUT','DELETE'], allow_headers=['Content-Type'])

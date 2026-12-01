@@ -1,0 +1,132 @@
+"""Local-only transport for V0/V1/V2. Actor/consent are declarations, not authentication."""
+from collections import defaultdict
+from datetime import date
+from typing import Literal
+from fastapi import FastAPI
+from pydantic import BaseModel, Field
+from sqlalchemy import select, update
+from . import business as b, models as m
+from .db import bump, revision, audit
+from .repository import require
+from .services import row_dict
+from .schemas import CellEdit
+from .domain import Conflict, deserialize
+
+
+class Approval(BaseModel):
+    revision: int
+    actor: str = Field(min_length=1,max_length=200)
+
+
+class Swap(Approval):
+    operational_revision: int
+    edits: list[CellEdit] = Field(min_length=1,max_length=1000)
+    consent: list[int]
+    reason: str = ''
+
+
+class Draft(BaseModel):
+    revision: int
+    version_id: str
+
+
+def register(app: FastAPI, service):
+    @app.get('/api/business/months/{month_id}/export')
+    def export(month_id:int,kind:Literal['V0','V1','V2']='V0'):
+        from fastapi.responses import FileResponse
+        from core.reporting.excel_report import write_full_report
+        from validator.quality import validate_quality
+        from .db import ROOT
+        from uuid import uuid4
+        with service.sessions.begin() as s:
+            data,prefs,codes,snap=b.frame(s,b.lifecycle(s,month_id),kind)
+            path=ROOT/'artifacts'/'business_exports'/f'AutoShift_{data.year}_{data.month}_{kind}_{uuid4().hex}.xlsx'
+            path.parent.mkdir(parents=True,exist_ok=True)
+            write_full_report(path,data,codes,validate_quality(data,codes,prefs=prefs,work_policy=snap.work_policy))
+        return FileResponse(path,filename=f'AutoShift_{data.year}_{data.month}_{kind}.xlsx')
+
+    @app.get('/api/business/months/{month_id}')
+    def calendar(month_id:int, kind:Literal['V0','V1','V2']='V0'):
+        with service.sessions.begin() as s:
+            row=b.lifecycle(s,month_id)
+            state=row_dict(row)
+            state['v1_status']='APPROVED' if row.approved_at else 'DRAFT'
+            state['access_mode']='LOCAL_ONLY_NO_AUTHENTICATION'
+            if not (row.v0_id if kind=='V0' else row.v1_id) or (kind=='V2' and not row.approved_at):
+                return dict(lifecycle=state,calendar=None)
+            data,prefs,codes,snap=b.frame(s,row,kind)
+            prior_months=s.scalars(select(m.PlanningMonth).where(m.PlanningMonth.year==data.year,m.PlanningMonth.month<data.month)).all()
+            approved_prior={x.month for x in prior_months if (s.get(m.BusinessSchedule,x.id) and s.get(m.BusinessSchedule,x.id).approved_at)}
+            state['approved_history_gaps']=sorted(set(range(1,data.month))-approved_prior)
+            state['boundary_history_days']=b.hard_history_days(data)
+            result=b.check_grid(data,codes,prefs,snap.work_policy)
+            vid=row.v0_id if kind=='V0' else row.v1_id
+            base=service.calendar(month_id,vid)
+            base['assignments']=[dict(employee_id=i,day=str(d),code=c) for (i,d),c in codes.items()]
+            base['validation']=result['report']
+            context=b.metric_context(s,data.year,'V2' if kind=='V2' else ('V0' if kind=='V0' else 'APPROVED'))
+            return dict(lifecycle=state,calendar=base,checks=result['checks'],findings=result['findings'],metrics=b.metrics(data,codes,context))
+
+    @app.post('/api/business/months/{month_id}/draft')
+    def draft(month_id:int,payload:Draft):
+        with service.sessions.begin() as s:
+            s.execute(update(m.State).where(m.State.id==1).values(revision=m.State.revision))
+            if revision(s)!=payload.revision: raise Conflict('Đầu vào đã đổi; tải lại.')
+            b.approved_guard(s,month_id)
+            v=require(s,m.ScheduleVersion,payload.version_id)
+            if v.month_id!=month_id or v.status!='DRAFT': raise ValueError('Chỉ chọn bản nháp đúng tháng làm V1.')
+            # A selection changes the workspace revision; keep original input revision check explicit.
+            if v.input_revision!=payload.revision: raise Conflict('Bản nháp cũ; chạy lại theo đầu vào hiện tại.')
+            row=b.lifecycle(s,month_id);row.v1_id=v.id
+            # Selecting a computed draft is metadata only, not an input mutation.
+            audit(s,'SELECT_V1_DRAFT',month_id,{'version_id':v.id})
+            return {'revision':payload.revision}
+
+    @app.post('/api/business/months/{month_id}/approve')
+    def approve(month_id:int,payload:Approval): return b.approve(service,month_id,payload)
+
+    @app.post('/api/business/months/{month_id}/swap-preview')
+    def preview(month_id:int,payload:Swap): return b.swap(service,month_id,payload)
+
+    @app.post('/api/business/months/{month_id}/swap')
+    def swap(month_id:int,payload:Swap): return b.swap(service,month_id,payload,True)
+
+    @app.get('/api/business/months/{month_id}/swaps')
+    def logs(month_id:int):
+        with service.sessions() as s:
+            return [row_dict(x) for x in s.scalars(select(m.SwapLog).where(m.SwapLog.month_id==month_id).order_by(m.SwapLog.created_at.desc()))]
+
+    @app.get('/api/business/years/{year}')
+    def year_metrics(year:int):
+        with service.sessions() as s:
+            totals={};missing=[];approved=[]
+            contexts={key:b.metric_context(s,year,source) for key,source in [('plan','V0'),('approved','APPROVED'),('future','FORECAST')]}
+            contexts['forecast']=contexts['future']
+            for month in s.scalars(select(m.PlanningMonth).where(m.PlanningMonth.year==year).order_by(m.PlanningMonth.month)):
+                row=b.lifecycle(s,month.id)
+                if row.approved_at: approved.append(month.month)
+                else: missing.append(month.month)
+                for bucket,vid in [('plan',row.v0_id),('approved',row.v1_id if row.approved_at else None),('future',row.v0_id if not row.approved_at else None),('forecast',row.v1_id if row.approved_at else row.v0_id)]:
+                    if not vid: continue
+                    from .repository import codes_for
+                    snap=require(s,m.InputSnapshot,require(s,m.ScheduleVersion,vid).snapshot_id)
+                    data,_=deserialize(snap.payload)
+                    stats=b.metrics(data,codes_for(s,vid),contexts[bucket])
+                    for e in data.employees:
+                        item=totals.setdefault(e.id,dict(employee_id=e.id,name=e.name,group=e.group,allowed_shifts=list(e.allowed_shifts),plan={},approved={},future={},forecast={}))
+                        for k,v in stats[e.id].items(): item[bucket][k]=item[bucket].get(k,0)+v
+            groups=defaultdict(list)
+            for item in totals.values():
+                keys=set(item['plan'])|set(item['approved'])|set(item['future'])
+                # Group on equivalent duties and annual target, separate SHIFT from ADMIN.
+                item['comparison_group']=str((item['group'],item['allowed_shifts'],item['plan'].get('target')))
+                groups[item['comparison_group']].append(item)
+            summary={}
+            for group,people in groups.items():
+                summary[group]={}
+                for key in people[0]['forecast']:
+                    values=[p['forecast'].get(key,0) for p in people]
+                    avg=sum(values)/len(values)
+                    summary[group][key]=dict(min=min(values),max=max(values),mean=avg,gap=max(values)-min(values))
+                    for p in people:p.setdefault('deviation',{})[key]=p['forecast'].get(key,0)-avg
+            return dict(year=year,source='V1 APPROVED + V0 chưa duyệt; không sử dụng V2',approved_months=approved,unapproved_months=missing,missing_calendar_months=sorted(set(range(1,13))-set(approved)-set(missing)),employees=list(totals.values()),groups=summary)
