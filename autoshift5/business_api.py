@@ -49,7 +49,7 @@ def register(app: FastAPI, service):
         from uuid import uuid4
         with service.sessions.begin() as s:
             from .publications import selected_version
-            row=b.lifecycle(s,month_id)
+            row=b.read_lifecycle(s,month_id)
             data,prefs,codes,snap=b.frame(s,row,kind,version_id=selected_version(s,row,kind,published))
             path=ROOT/'artifacts'/'business_exports'/f'AutoShift_{data.year}_{data.month}_{kind}_{uuid4().hex}.xlsx'
             path.parent.mkdir(parents=True,exist_ok=True)
@@ -59,8 +59,8 @@ def register(app: FastAPI, service):
     @app.get('/api/business/months/{month_id}')
     def calendar(month_id:int, kind:Literal['V0','V1','V2']='V0',published:bool=False):
         with service.sessions.begin() as s:
-            row=b.lifecycle(s,month_id)
-            state=row_dict(row)
+            row=b.read_lifecycle(s,month_id)
+            state={**row_dict(row),'v0_id':row.v0_id}
             from .reopening import current
             recovery=current(s,month_id)
             state['reopened']=bool(recovery)
@@ -156,7 +156,7 @@ def register(app: FastAPI, service):
             contexts={key:b.metric_context(s,year,source) for key,source in [('plan','V0'),('approved','APPROVED'),('future','FORECAST')]}
             contexts['forecast']=contexts['future']
             for month in s.scalars(select(m.PlanningMonth).where(m.PlanningMonth.year==year).order_by(m.PlanningMonth.month)):
-                row=b.lifecycle(s,month.id)
+                row=b.read_lifecycle(s,month.id)
                 if row.approved_at: approved.append(month.month)
                 else: missing.append(month.month)
                 for bucket,vid in [('plan',row.v0_id),('approved',row.v1_id if row.approved_at else None),('future',row.v0_id if not row.approved_at else None),('forecast',row.v1_id if row.approved_at else row.v0_id)]:

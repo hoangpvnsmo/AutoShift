@@ -12,54 +12,27 @@ from .db import bump, revision, audit
 from .domain import Conflict, deserialize, changed_cells, now, history_length
 from .repository import require, codes_for
 from .validation import boundary_report
+from .schedule_sources import hard_history_days,boundary_history,operational_codes,boundary_codes,repair_reference,ledger_versions,metric_context,read_lifecycle
 
 SHIFT = ('1', '2', '3')
 
 
-def hard_history_days(data):
-    """Five days under current hard rules; the E05 quality window may need six."""
-    from core.validation.transition_checks import transition_config
-    return max(data.rules['max_consecutive_night_shifts'],data.rules['max_consecutive_shift_days'],transition_config(data).lookback)
 
 
-def boundary_history(s, month, data):
-    codes,source=boundary_codes(s,month)
-    if source=='V2':
-        row=require(s,m.BusinessSchedule,month.id)
-        approved=codes_for(s,row.v1_id)
-        first=date(data.year,data.month,1)
-        # Older E05 context is official V1. Only the hard-rule tail is operational V2.
-        return {key:(value if (first-key[1]).days<=hard_history_days(data) else approved.get(key,value)) for key,value in codes.items()}
-    return codes
 
 
 def lifecycle(s, month_id):
     month = require(s, m.PlanningMonth, month_id)
     row = s.get(m.BusinessSchedule, month_id)
     if row is None:
-        row = m.BusinessSchedule(month_id=month_id, v0_id=month.baseline_version_id)
+        row = m.BusinessSchedule(month_id=month_id, planning_month=month)
         s.add(row)
         s.flush()
-    if row.v0_id is None and month.baseline_version_id:
-        row.v0_id = month.baseline_version_id
     return row
 
 
-def operational_codes(s, month_id):
-    return {(a.employee_id, a.day): a.code for a in s.scalars(select(m.OperationalAssignment).where(m.OperationalAssignment.month_id == month_id))}
 
 
-def boundary_codes(s, month):
-    row = s.get(m.BusinessSchedule, month.id)
-    if row and row.approved_at:
-        codes=operational_codes(s, month.id)
-        return (codes, 'V2') if codes else (codes_for(s,row.v1_id),'V1')
-    if row and row.v1_id:
-        # Draft V1 is never an authoritative boundary.
-        pass
-    if month.current_version_id:
-        return codes_for(s, month.current_version_id), 'LEGACY_OR_PLAN'
-    return {}, 'MISSING'
 
 
 def approved_guard(s, month_id):
@@ -68,18 +41,6 @@ def approved_guard(s, month_id):
         raise Conflict('V1 đã chốt. Dùng Lập V1 / REPAIR trên lịch để xác nhận mở lại trước khi lập lại.')
 
 
-def repair_reference(s, month):
-    """Legacy current schedules remain operational anchors, without guessing V1 approval."""
-    row=s.get(m.BusinessSchedule,month.id)
-    if row and row.v0_id:
-        plan=s.get(m.ScheduleVersion,row.v0_id)
-        draft=s.get(m.ScheduleVersion,row.v1_id) if row.v1_id else None
-        if plan and plan.source=='REPLAN' and (not draft or draft.input_revision<plan.input_revision):
-            return plan.id,'V0_REPLAN'
-    if row and row.v1_id:return row.v1_id,'V1_DRAFT'
-    if month.current_version_id and month.current_version_id!=month.baseline_version_id:
-        return month.current_version_id,'CURRENT_LEGACY'
-    return (row.v0_id if row else None) or month.baseline_version_id or month.current_version_id,'V0'
 
 
 def rejection_message(result):
@@ -269,28 +230,8 @@ def swap(service, month_id, payload, commit=False):
         return dict(revision=revision(s),operational_revision=row.revision,validation=result,committed=commit)
 
 
-def ledger_versions(s, year, active_month):
-    """Approved prior V1 + future V0. Missing approvals are never guessed."""
-    for month in s.scalars(select(m.PlanningMonth).where(m.PlanningMonth.year==year).order_by(m.PlanningMonth.month)):
-        row=s.get(m.BusinessSchedule,month.id)
-        if month.month<active_month:
-            vid=row.v1_id if row and row.approved_at else None
-        else:
-            vid=(row.v0_id if row else None) or month.baseline_version_id
-        if vid: yield month,vid
 
 
-def metric_context(s,year,kind):
-    """Neighbor assignments for weekend hours; never mix operational swaps into V1 metrics."""
-    known={}
-    for month in s.scalars(select(m.PlanningMonth).where(m.PlanningMonth.year.between(year-1,year+1))):
-        row=s.get(m.BusinessSchedule,month.id)
-        if kind=='V2' and row and row.approved_at:
-            known.update(operational_codes(s,month.id));continue
-        vid=(row.v1_id if row and row.approved_at else None) if kind=='APPROVED' else ((row.v0_id if row else None) or month.baseline_version_id)
-        if kind=='FORECAST' and row and row.approved_at:vid=row.v1_id
-        if vid:known.update(codes_for(s,vid))
-    return known
 
 
 def metrics(data,codes,context=None):

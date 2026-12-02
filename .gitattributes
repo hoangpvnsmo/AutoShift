@@ -1,0 +1,10 @@
+*.py text eol=lf
+*.json text eol=lf
+*.vue text eol=lf
+*.ts text eol=lf
+*.md text eol=lf
+*.sql text eol=lf
+*.xlsx binary
+*.docx binary
+.gitattributes text eol=lf
+*.ini text eol=lf

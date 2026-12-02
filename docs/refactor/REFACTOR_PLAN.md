@@ -21,3 +21,9 @@ Thực hiện trong worktree riêng từ `fe83cce`; ứng dụng và CSDL thật
 - Loại bỏ con trỏ V0 trùng chỉ sau khi migration xác nhận mọi giá trị khớp. `current_version_id` tiếp tục là nguồn áp dụng/tương thích, không gộp với draft V1.
 - Những dữ liệu cũ chưa có bằng chứng dependency đầy đủ được xử lý bảo thủ và ghi rõ, không tự khẳng định còn hợp lệ.
 - Lỗi nghiệp vụ chưa có cách diễn giải duy nhất được ghi lại và giữ hành vi; tiếp tục các phần độc lập. Không đánh dấu PASS cho kịch bản chưa chạy.
+
+## Giai đoạn 1 đã kiểm chứng
+
+Migration 0009 bỏ duy nhất cột dẫn xuất `business_schedules.v0_id` sau khi xác nhận bằng con trỏ baseline của tháng. Thuộc tính/API `v0_id` vẫn có, đọc trực tiếp từ tháng; không còn bộ ghi riêng. Các FK theo tháng và ngoại lệ ADMIN mâu thuẫn được kiểm tra thêm ở SQLite. DDL các migration cũ được đóng băng để không phụ thuộc ORM mới. Migration dùng transaction DDL, tạm tắt FK trên riêng connection bảo trì khi rebuild và kiểm tra lại trước commit.
+
+Đã chạy: 6/6 test dữ liệu/migration mới, 52/52 regression vòng đời/đổi ca/công bố/mở lại/REPLAN/Clear/clean-release. Nâng bản sao CSDL có dữ liệu: 37 bảng cũ giữ nguyên mọi dòng/cột không dẫn xuất, integrity OK và không lỗi FK. Chưa áp dụng vào CSDL thật ở giai đoạn này.

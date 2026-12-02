@@ -87,7 +87,7 @@ def clear_year(service,plan_id,payload):
             if business:
                 if business.approved_at:raise Conflict('Không Clear V1 đã phê duyệt hoặc V2 đang vận hành.')
                 audit(s,'ARCHIVE_BUSINESS_PLAN',month.id,dict(v0_id=business.v0_id,v1_id=business.v1_id))
-                business.v0_id=business.v1_id=None
+                business.v1_id=None
             month.current_version_id=month.baseline_version_id=None
         for plan in plans:plan.status,plan.baseline_frozen='DRAFT',False
         mids=[x.id for x in months]

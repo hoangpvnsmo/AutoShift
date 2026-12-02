@@ -1,14 +1,15 @@
 """AutoShift 5 initial normalized schema and immutable schedule guards."""
 from alembic import op
-from autoshift5.models import Base
+from migrations.schema import apply_schema
 from autoshift5.db import install_guards
 revision = '0001'
 down_revision = None
 
 
 def upgrade():
-    Base.metadata.create_all(op.get_bind())
-    install_guards(op.get_bind())
+    conn=op.get_bind()
+    apply_schema(conn,'0001')
+    install_guards(conn)
 
 
 def downgrade():

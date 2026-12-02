@@ -235,7 +235,7 @@ def confirm(service,plan_id,job_id,payload):
             month.baseline_version_id=v.id
             if month.current_version_id==old_base:month.current_version_id=v.id
             from .business import lifecycle
-            lifecycle(s,month.id).v0_id=v.id
+            lifecycle(s,month.id)
             # Apply only the captured future inputs. Past roles/snapshots remain immutable.
             old_profile=require(s,m.RuleProfile,month.rule_profile_id)
             profile=m.RuleProfile(name='REPLAN '+job.id+' '+str(month.id),revision=1,rules={k:v for k,v in entry['data'].rules.items() if k not in ('overtime','admin_support_permissions')},work_policy=f.work_policy)

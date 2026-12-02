@@ -1,8 +1,8 @@
-# Danh m?c module baseline
+# Baseline module inventory
 
-Ngu?n: AST c?a to?n b? Python ???c Git qu?n l? t?i fe83cce. Ph? thu?c g?m import trong h?m v? dynamic import h?ng. Kh?ng t?m th?y import tr?c ti?p kh?ng ?? ?? k?t lu?n dead code.
+Source: AST of all tracked Python at fe83cce, including function-scoped and constant dynamic imports. Missing direct imports alone do not prove dead code.
 
-| Module | D?ng | Tr?ch nhi?m/docstring | Model truy c?p | Ph? thu?c n?i b? |
+| Module | Lines | Responsibility / docstring | Models accessed | Internal dependencies |
 |---|---:|---|---|---|
 | `autoshift5/__init__.py` | 2 | AutoShift 5 application layer. The 4.9 core remains byte-for-byte intact. |  |  |
 | `autoshift5/__main__.py` | 34 | Package marker / xem source |  | `autoshift5.db`, `autoshift5.importer` |

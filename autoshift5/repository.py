@@ -15,14 +15,10 @@ from validator.hard_rules import config_result
 from validator.result import Status
 from . import models as m
 from .domain import Conflict, assert_grid, serialize, digest, changed_cells
+from .schedule_sources import require,codes_for
 from .db import ROOT, revision
 
 
-def require(s: Session, model, key):
-    obj = s.get(model, key)
-    if obj is None:
-        raise ValueError(f'Không tìm thấy {model.__tablename__}: {key}')
-    return obj
 
 
 def load_month(s: Session, month_id: int) -> tuple[MonthData, tuple]:
@@ -74,7 +70,7 @@ def load_month(s: Session, month_id: int) -> tuple[MonthData, tuple]:
     prior_month=s.scalar(select(m.PlanningMonth).where(m.PlanningMonth.year==previous_date.year,
                                                       m.PlanningMonth.month==previous_date.month))
     if prior_month and prior_month.current_version_id:
-        from .business import boundary_history
+        from .schedule_sources import boundary_history
         confirmed=boundary_history(s,prior_month,data)
         for e in data.employees:
             for k in range(1,history_length(data)+1):
@@ -84,9 +80,6 @@ def load_month(s: Session, month_id: int) -> tuple[MonthData, tuple]:
     return attach(s,data), validate_preferences(data, prefs)
 
 
-def codes_for(s: Session, version_id: str) -> dict:
-    require(s, m.ScheduleVersion, version_id)
-    return {(a.employee_id, a.day): a.code for a in s.scalars(select(m.Assignment).where(m.Assignment.version_id == version_id))}
 
 
 def align_reference(data,codes,as_of):

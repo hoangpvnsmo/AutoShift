@@ -13,9 +13,9 @@ def current(s, month_id):
 
 
 def preview(service, month_id):
-    from .business import lifecycle, operational_codes
-    with service.sessions.begin() as s:
-        row = lifecycle(s, month_id)
+    from .schedule_sources import read_lifecycle, operational_codes
+    with service.sessions() as s:
+        row = read_lifecycle(s, month_id)
         if not row.approved_at:
             raise Conflict('V1 chưa chốt; bạn có thể REPAIR trực tiếp.')
         original = codes_for(s, row.v1_id)
