@@ -1,12 +1,13 @@
 /* Only an isolated test server. No production URL is accepted. */
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const fs=require('fs');
-const base='http://127.0.0.1:8879';
+const {base,verifyFixture}=require('./e2e_environment.cjs');
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined});
  const page=await browser.newPage({viewport:{width:1680,height:1050}}),errors=[];
  page.on('pageerror',e=>errors.push(String(e)));
  try{
+ await verifyFixture(page);
  await page.goto(base+'/annual');
  const panel=page.locator('.replan-panel');
  await panel.getByRole('button',{name:'Khai báo REPLAN',exact:true}).click();

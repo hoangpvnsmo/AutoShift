@@ -1,10 +1,11 @@
 /* Isolated fixture server only; never run against the production database. */
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-const fs=require('fs');const base='http://127.0.0.1:8880';
+const fs=require('fs');const {base,verifyFixture}=require('./e2e_environment.cjs');
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined});
  const page=await browser.newPage({viewport:{width:1680,height:1050}}),errors=[];page.on('pageerror',e=>errors.push(String(e)));
  try{
+ await verifyFixture(page);
  await page.goto(base+'/rules');const settings=page.locator('.overtime-settings');
  await settings.locator('input[type=checkbox]').check();
  await settings.getByRole('button',{name:'Lưu định mức thêm giờ',exact:true}).click();

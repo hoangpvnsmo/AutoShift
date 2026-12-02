@@ -217,7 +217,11 @@ class DatabaseTests(DBCase):
     def test_stale_job_rejected_before_persistence(self):
         _,_,mid=self.seed(fixed=True)
         j=self.service.enqueue(JobInput(revision=1,mode='FRESH',month_id=mid,budget=5))
-        with self.service.sessions.begin() as s:bump(s,1)
+        with self.service.sessions.begin() as s:
+            # Scoped freshness requires a real dependency change, not a bare
+            # workspace CAS increment. Keep the stale/no-partial-save assertions.
+            s.add(m.ScheduleLock(month_id=mid,employee_id=1,day=date(2028,1,1),reason='Changed during solve'))
+            bump(s,1)
         execute(self.engine,j['id'])
         result=self.service.job(j['id']);self.assertEqual(result['status'],'STALE',result['error'])
         with self.service.sessions() as s:self.assertEqual(s.scalar(select(func.count()).select_from(m.ScheduleVersion)),1)
