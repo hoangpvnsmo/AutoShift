@@ -24,6 +24,18 @@ def codes_for(s: Session, version_id: str) -> dict:
     return {(a.employee_id, a.day): a.code for a in s.scalars(select(m.Assignment).where(m.Assignment.version_id == version_id))}
 
 
+def version_frames(s,version_ids):
+    """Read immutable versions, snapshots and grids in two queries."""
+    ids=set(version_ids)-{None}
+    if not ids:return {}
+    rows=list(s.execute(select(m.ScheduleVersion,m.InputSnapshot).join(m.InputSnapshot,
+        m.ScheduleVersion.snapshot_id==m.InputSnapshot.id).where(m.ScheduleVersion.id.in_(ids))))
+    out={v.id:(v,snap,{}) for v,snap in rows}
+    if set(out)!=ids:raise ValueError('Không tìm thấy đầy đủ phiên bản lịch được tham chiếu.')
+    for a in s.scalars(select(m.Assignment).where(m.Assignment.version_id.in_(ids))):out[a.version_id][2][a.employee_id,a.day]=a.code
+    return out
+
+
 def hard_history_days(data):
     """Five days under current hard rules; the E05 quality window may need six."""
     from core.validation.transition_checks import transition_config
@@ -85,15 +97,20 @@ def ledger_versions(s, year, active_month):
 
 def metric_context(s,year,kind):
     """Neighbor assignments for weekend hours; never mix operational swaps into V1 metrics."""
-    known={}
-    for month in s.scalars(select(m.PlanningMonth).where(m.PlanningMonth.year.between(year-1,year+1))):
-        row=s.get(m.BusinessSchedule,month.id)
-        if kind=='V2' and row and row.approved_at:
-            known.update(operational_codes(s,month.id));continue
-        vid=(row.v1_id if row and row.approved_at else None) if kind=='APPROVED' else ((row.v0_id if row else None) or month.baseline_version_id)
-        if kind=='FORECAST' and row and row.approved_at:vid=row.v1_id
-        if vid:known.update(codes_for(s,vid))
-    return known
+    kinds=(kind,) if isinstance(kind,str) else kind
+    contexts={key:{} for key in kinds}
+    months=list(s.execute(select(m.PlanningMonth,m.BusinessSchedule).outerjoin(m.BusinessSchedule,
+        m.BusinessSchedule.month_id==m.PlanningMonth.id).where(m.PlanningMonth.year.between(year-1,year+1))))
+    ids=[vid for month,row in months for vid in (month.baseline_version_id,row.v1_id if row else None)]
+    loaded=version_frames(s,ids)
+    for key,known in contexts.items():
+        for month,row in months:
+            if key=='V2' and row and row.approved_at:
+                known.update(operational_codes(s,month.id));continue
+            vid=(row.v1_id if row and row.approved_at else None) if key=='APPROVED' else month.baseline_version_id
+            if key=='FORECAST' and row and row.approved_at:vid=row.v1_id
+            if vid:known.update(loaded[vid][2])
+    return contexts[kind] if isinstance(kind,str) else contexts
 
 
 def current_recovery(s, month_id):

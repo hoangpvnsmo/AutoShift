@@ -16,31 +16,32 @@ from . import models as m
 from .schedule_sources import require,codes_for
 
 
-def admin_support_available(s):
-    # Workers launched before the additive migration keep the established rules.
-    return bool(s.connection().exec_driver_sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='admin_support_defaults'").scalar())
-
-
 def admin_support_configured(s):
-    return admin_support_available(s) and bool(s.scalar(select(m.AdminSupportDefault.employee_id).limit(1))
+    return bool(s.scalar(select(m.AdminSupportDefault.employee_id).limit(1))
         or s.scalar(select(m.AdminSupportException.id).limit(1)))
 
 
-def attach_admin_support(s,data):
-    if not admin_support_available(s):return data
-    ids=[e.id for e in data.employees];days=month_days(data.year,data.month)
-    defaults={str(r.employee_id):r.allowed for r in s.scalars(select(m.AdminSupportDefault).where(m.AdminSupportDefault.employee_id.in_(ids)))}
+def support_configuration(s,ids=None,first=date.min,last=date.max):
+    defaults_query=select(m.AdminSupportDefault)
+    exceptions_query=select(m.AdminSupportException).where(m.AdminSupportException.valid_from<=last,m.AdminSupportException.valid_until>=first)
+    if ids is not None:
+        defaults_query=defaults_query.where(m.AdminSupportDefault.employee_id.in_(ids))
+        exceptions_query=exceptions_query.where(m.AdminSupportException.employee_id.in_(ids))
+    defaults={str(r.employee_id):r.allowed for r in s.scalars(defaults_query)}
     exceptions=[dict(id=r.id,employee_id=r.employee_id,**{'from':str(r.valid_from),'until':str(r.valid_until)},allowed=r.allowed)
-        for r in s.scalars(select(m.AdminSupportException).where(m.AdminSupportException.employee_id.in_(ids),
-            m.AdminSupportException.valid_from<=days[-1],m.AdminSupportException.valid_until>=days[0]).order_by(m.AdminSupportException.id))]
+        for r in s.scalars(exceptions_query.order_by(m.AdminSupportException.id))]
+    return dict(defaults=defaults,exceptions=exceptions)
+
+
+def attach_admin_support(s,data,config=None):
+    days=month_days(data.year,data.month)
+    config=config if config is not None else support_configuration(s,[e.id for e in data.employees],days[0],days[-1])
     rules={k:v for k,v in data.rules.items() if k!='admin_support_permissions'}
-    if defaults or exceptions:rules['admin_support_permissions']=dict(defaults=defaults,exceptions=exceptions)
+    if config['defaults'] or config['exceptions']:rules['admin_support_permissions']=config
     return replace(data,rules=rules) if rules!=data.rules else data
 
 
 def current_overtime_policy(s):
-    # Existing workers can finish safely while an additive upgrade is prepared.
-    if not s.connection().exec_driver_sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='overtime_policy'").scalar():return deepcopy(DEFAULT_POLICY)
     row=s.get(m.OvertimePolicy,1)
     return deepcopy(row.payload if row else DEFAULT_POLICY)
 
@@ -50,15 +51,15 @@ def captured_overtime_entries(s,year):
     return [dict(id=r.id,employee_id=r.employee_id,day=str(r.day),minutes=r.minutes,revision=r.revision) for r in rows]
 
 
-def attach_overtime(s,data):
-    p=current_overtime_policy(s)
+def attach_overtime(s,data,*,policy_data=None,entries_data=None):
+    p=current_overtime_policy(s) if policy_data is None else policy_data
     if not p['enabled']:
         return replace(data,rules={k:v for k,v in data.rules.items() if k!='overtime'}) if 'overtime' in data.rules else data
-    rules={**data.rules,'overtime':dict(policy=p,entries=captured_overtime_entries(s,data.year) if p['enabled'] else [])}
+    rules={**data.rules,'overtime':dict(policy=p,entries=captured_overtime_entries(s,data.year) if entries_data is None else entries_data)}
     return replace(data,rules=rules)
 
 
-def load_month(s: Session, month_id: int) -> tuple[MonthData, tuple]:
+def load_month(s: Session, month_id: int, *, validate=True) -> tuple[MonthData, tuple]:
     month = require(s, m.PlanningMonth, month_id)
     first, *_, last = month_days(month.year, month.month)
     settings = s.scalars(select(m.MonthlySetting).where(m.MonthlySetting.month_id == month_id).order_by(m.MonthlySetting.position)).all()
@@ -100,7 +101,7 @@ def load_month(s: Session, month_id: int) -> tuple[MonthData, tuple]:
     prefs = tuple(DomainPreference(p.employee_id, p.day, p.kind, p.shift, p.weight) for p in s.scalars(
         select(m.Preference).where(m.Preference.day.between(first, last), m.Preference.employee_id.in_(ids)).order_by(m.Preference.employee_id, m.Preference.day)))
     result = config_result(data, prefs)
-    if result.status != Status.PASS:
+    if validate and result.status != Status.PASS:
         raise ValueError('; '.join(f.message for f in result.findings))
     # The nearest confirmed month wins over stale imported history. Snapshots
     # already saved remain immutable and are never loaded through this path.
@@ -116,7 +117,7 @@ def load_month(s: Session, month_id: int) -> tuple[MonthData, tuple]:
             for k in range(1,history_length(data)+1):
                 key=e.id,first-timedelta(days=k)
                 if key in confirmed:previous[key]=confirmed[key]
-    return attach_overtime(s,data), validate_preferences(data, prefs)
+    return attach_overtime(s,data), validate_preferences(data, prefs) if validate else prefs
 
 
 def align_reference(data,codes,as_of):

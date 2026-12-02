@@ -49,7 +49,7 @@ def draft_saved(s, version):
     row.updated_at = now()
 
 
-def frame(s, row, kind, *, version_id=None):
+def frame(s, row, kind, *, version_id=None,live=True):
     vid = version_id or (row.v0_id if kind == 'V0' else row.v1_id)
     if not vid or (kind == 'V2' and not row.approved_at):
         raise ValueError(f'Chưa có lịch {kind}.')
@@ -59,8 +59,9 @@ def frame(s, row, kind, *, version_id=None):
     # Current operational edits must honor current rights; the saved snapshot
     # remains unchanged for historical validation/export.
     from .admin_support import attach
-    data=attach(s,data)
+    if live:data=attach(s,data)
     codes = operational_codes(s, row.month_id) if kind == 'V2' else codes_for(s, vid)
+    if not live:return data,prefs,codes,snap
     # A policy snapshot is immutable, but boundary assignments must follow current V2.
     first = date(data.year, data.month, 1)
     prior = first - timedelta(days=1)
@@ -233,7 +234,7 @@ def metrics(data,codes,context=None):
         for sat,sun,pairs,required in weekend_records(data,known):
             if not all((e.id,d) in known for d in required):pending+=1;continue
             full+=int(cell(sat)=='OFF' and cell(sun)=='OFF' and all(cell(d)!=k for d,k in pairs))
-        out[e.id]=dict(shift_1=count['1'],shift_2=count['2'],shift_3=count['3'],total_shifts=sum(count[c] for c in SHIFT),work=work,target=target,overtime=max(0,work-target),weekend=sum(codes.get((e.id,d)) in SHIFT for d in days if d.weekday()>=5),holiday=sum(codes.get((e.id,d)) in SHIFT for d in data.holidays),full_weekends=full,full_weekends_pending=pending,admin_support=sum(count[c] for c in SHIFT) if e.group=='ADMIN' else 0,CT=count['CT'],DT=count['DT'],BKD=count['BKD'],OFF=count['OFF'],T=count['T'])
+        out[e.id]=dict(shift_1=count['1'],shift_2=count['2'],shift_3=count['3'],total_shifts=sum(count[c] for c in SHIFT),work=work,target=target,overtime=max(0,work-target),weekend=sum(codes.get((e.id,d)) in SHIFT for d in days if d.weekday()>=5),holiday=sum(codes.get((e.id,d)) in SHIFT for d in data.holidays),full_weekends=full,full_weekends_pending=pending,admin_support=sum(codes.get((e.id,d)) in SHIFT for d in days if employee_on(data,e,d).group=='ADMIN'),CT=count['CT'],DT=count['DT'],BKD=count['BKD'],OFF=count['OFF'],T=count['T'])
     from .overtime import breakdown
     for i,extra in breakdown(data,codes).items():out[i].update(extra)
     return out

@@ -23,6 +23,7 @@ from .jobs import JobManager
 from .annual import create_plan, confirm_plan, annual_statistics
 from .reporting import export_version, export_annual
 from .validation import validate_month
+from .downloads import directory as download_directory,response as download_response,discard_expired
 
 
 def create_app(db_path=None, *, start_workers=True):
@@ -33,6 +34,7 @@ def create_app(db_path=None, *, start_workers=True):
     @asynccontextmanager
     async def lifespan(app):
         initialize(engine)
+        discard_expired()
         if start_workers:
             manager.recover()
         yield
@@ -89,6 +91,10 @@ def create_app(db_path=None, *, start_workers=True):
     @app.get('/api/months/{month_id}/calendar')
     def calendar(month_id:int,version_id:str|None=None) -> dict:
         return service.calendar(month_id,version_id)
+
+    @app.get('/api/months/{month_id}/inputs')
+    def inputs(month_id:int) -> dict:
+        return service.calendar(month_id,input_only=True)
 
     @app.get('/api/employees')
     def employees() -> list[dict]:
@@ -245,8 +251,8 @@ def create_app(db_path=None, *, start_workers=True):
 
     @app.get('/api/versions/{version_id}/export')
     def export(version_id:str):
-        path=export_version(service,version_id,ROOT/'artifacts'/'exports')
-        return FileResponse(path,filename=path.name,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        path=export_version(service,version_id,download_directory())
+        return download_response(path)
 
     @app.get('/api/annual-plans')
     def plans() -> list[dict]:
@@ -278,8 +284,8 @@ def create_app(db_path=None, *, start_workers=True):
 
     @app.get('/api/annual-plans/{plan_id}/export')
     def export_plan(plan_id:int,employee_id:int|None=None):
-        path=export_annual(service,plan_id,ROOT/'artifacts'/'exports',employee_id)
-        return FileResponse(path,filename=path.name)
+        path=export_annual(service,plan_id,download_directory(),employee_id)
+        return download_response(path)
 
     @app.get('/api/audit')
     def audit_history() -> list[dict]:

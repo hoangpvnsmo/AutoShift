@@ -6,6 +6,7 @@ from uuid import uuid4
 from sqlalchemy import select, delete
 from sqlalchemy.orm import sessionmaker
 from core.data.calendar_utils import month_days
+from core.data.effective_staff import calendar_states
 from core.validation.credit_checks import demand_requirements
 from . import models as m
 from .domain import Conflict, BoundaryConflict, Unsupported, deserialize, history_gaps, now, CODES, LOCAL_TZ
@@ -31,29 +32,34 @@ class Service:
         with self.sessions() as s:
             return [row_dict(x) for x in s.scalars(select(m.PlanningMonth).order_by(m.PlanningMonth.year, m.PlanningMonth.month))]
 
-    def calendar(self, month_id, version_id=None):
+    def calendar(self, month_id, version_id=None, *, input_only=False):
         with self.sessions() as s:
-            month = require(s, m.PlanningMonth, month_id)
-            current_data, prefs = load_month(s, month_id)
-            selected = version_id or month.current_version_id
-            v = require(s, m.ScheduleVersion, selected) if selected else None
-            if v and v.month_id != month_id:
-                raise ValueError('Phiên bản không thuộc tháng.')
-            data = deserialize(require(s, m.InputSnapshot, v.snapshot_id).payload)[0] if v else current_data
-            days = month_days(data.year, data.month)
-            req = s.scalars(select(m.Request).where(m.Request.day.between(days[0], days[-1]),
-                        m.Request.status.notin_(['REJECTED', 'CANCELLED'])).order_by(m.Request.day, m.Request.employee_id)).all()
-            locks = s.scalars(select(m.ScheduleLock).where(m.ScheduleLock.month_id == month_id)).all()
-            return dict(revision=revision(s), month=row_dict(month), days=[dict(date=str(d), day=d.day, weekday=d.weekday(), holiday=d in data.holidays) for d in days],
-                employees=[asdict(e) for e in data.employees], version=row_dict(v) if v else None,
-                assignments=[dict(employee_id=i, day=str(d), code=c) for (i, d), c in codes_for(s, v.id).items()] if v else [],
-                requests=[row_dict(r) for r in req],
-                cancelled_requests=[row_dict(r) for r in s.scalars(select(m.Request).where(m.Request.day.between(days[0],days[-1]),m.Request.status=='CANCELLED'))],
-                preferences=[asdict(p) for p in prefs], locks=[row_dict(l) for l in locks],
-                demands=[dict(day=str(d), shift=k, count=n) for (d, k), n in demand_requirements(data).items()],
-                validation=validation_for(s, v.id) if v else None, history_gaps=len(history_gaps(current_data)),
-                work_credit=data.rules['work_credit'], min_leaders_per_shift=data.rules['min_leaders_per_shift'],
-                versions=[row_dict(x) for x in s.scalars(select(m.ScheduleVersion).where(m.ScheduleVersion.month_id == month_id).order_by(m.ScheduleVersion.created_at.desc()))])
+            return self.calendar_in_session(s,month_id,version_id,input_only=input_only)
+
+    def calendar_in_session(self,s,month_id,version_id=None,*,input_only=False):
+        """A historical view never needs current input validation to succeed."""
+        month = require(s, m.PlanningMonth, month_id)
+        selected = None if input_only else (version_id or month.current_version_id)
+        v = require(s, m.ScheduleVersion, selected) if selected else None
+        if v and v.month_id != month_id:
+            raise ValueError('Phiên bản không thuộc tháng.')
+        data,prefs = deserialize(require(s, m.InputSnapshot, v.snapshot_id).payload) if v else load_month(s,month_id,validate=False)
+        days = month_days(data.year, data.month)
+        req = s.scalars(select(m.Request).where(m.Request.day.between(days[0], days[-1]),
+                    m.Request.status.notin_(['REJECTED', 'CANCELLED'])).order_by(m.Request.day, m.Request.employee_id)).all()
+        locks = s.scalars(select(m.ScheduleLock).where(m.ScheduleLock.month_id == month_id)).all()
+        return dict(revision=revision(s), month=row_dict(month), days=[dict(date=str(d), day=d.day, weekday=d.weekday(), holiday=d in data.holidays) for d in days],
+            employees=[asdict(e) for e in data.employees], version=row_dict(v) if v else None,
+            effective_staff=calendar_states(data),
+            assignments=[dict(employee_id=i, day=str(d), code=c) for (i, d), c in codes_for(s, v.id).items()] if v else [],
+            requests=[row_dict(r) for r in req],
+            cancelled_requests=[row_dict(r) for r in s.scalars(select(m.Request).where(m.Request.day.between(days[0],days[-1]),m.Request.status=='CANCELLED'))],
+            preferences=[asdict(p) for p in prefs], locks=[row_dict(l) for l in locks],
+            demands=[dict(day=str(d), shift=k, count=n) for (d, k), n in demand_requirements(data).items()],
+            validation=validation_for(s, v.id) if v else None, history_gaps=len(history_gaps(data)),
+            validation_scope='SNAPSHOT' if v else 'CURRENT_INPUT',requests_scope='CURRENT_INPUT_OVERLAY',
+            work_credit=data.rules['work_credit'], min_leaders_per_shift=data.rules['min_leaders_per_shift'],
+            versions=[row_dict(x) for x in s.scalars(select(m.ScheduleVersion).where(m.ScheduleVersion.month_id == month_id).order_by(m.ScheduleVersion.created_at.desc()))])
 
     def requests(self):
         with self.sessions() as s:

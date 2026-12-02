@@ -49,3 +49,11 @@ Quyền quan hệ có hiệu lực một phần tháng được loader tổng h�
 Bộ đếm và biểu thức CP cân năm tính ca SHIFT/ADMIN theo ngày hiệu lực. Mức phơi nhiễm tính theo ngày tham gia và công chuẩn, không so người trực một phần năm bằng số ca thô. Giữ nguyên công cơ bản, công chuẩn, công vượt tháng và spread theo nhóm định danh tháng của Stage 3: cách chia quota tháng khi đổi nhóm giữa tháng chưa có quy định riêng nên không tự chia tỷ lệ. Các tầng objective, thuật toán Exchange/CP/LNS/ALNS và quota REPAIR không thay đổi.
 
 Cân năm bảo vệ V1 đã chốt ngay cả khi thêm giờ tắt. V1 là ledger bất biến; chỉ đuôi hard rules lấy V2, ngày thứ sáu cho cửa sổ chất lượng vẫn lấy V1. Linked CP và Validator thực hiện độc lập việc này. Các tháng đã chốt không bị kiểm tra lại bằng input đang sửa để rồi tự động thay lịch cũ.
+
+## Giai đoạn 5: nguồn đọc và truy vấn
+
+`version_frames` tải phiên bản/snapshot và ô lịch theo lô; báo cáo công năm dùng một policy, một tập nhiệm vụ xác nhận và một lần tải lịch. Cảnh báo ADMIN vẫn đọc đầy đủ V0/V1/V2 nhưng nạp quyền một lần. API lịch tháng không tính lại cả năm mặc định; `include_year=true` là yêu cầu rõ ràng, có cờ `year_metrics_loaded`, không điền số 0 cho dữ liệu chưa tải.
+
+Lịch sử đọc nhân sự, nguyện vọng và cấu hình từ snapshot, vẫn cho phép overlay yêu cầu hiện hành được gắn nhãn riêng. `/months/{id}/inputs` cung cấp dữ liệu hiện tại cho màn hình cấu hình/nhân sự; lịch cũ vẫn xem/xuất được khi input mới đang sai. Kiểm tra V2 dùng quyền hỗ trợ ADMIN và biên vận hành hiện tại; V0/V1 lịch sử không bị nạp đè. API trả phạm vi validation rõ ràng và giữ kết quả kiểm tra snapshot đã lưu.
+
+File tải HTTP đặt ở thư mục tạm riêng, xóa sau khi gửi xong. File sót do tiến trình ngắt được dọn sau 24 giờ trong đúng thư mục này; không dọn bản sao CSDL, lịch sử hoặc file xuất CLI. Đã chạy 4/4 kiểm thử mới và 73/73 hồi quy liên quan; số truy vấn báo cáo công năm không tăng theo số tháng trong kiểm thử 1 → 12 tháng.

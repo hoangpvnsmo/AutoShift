@@ -2,7 +2,7 @@
 from uuid import uuid4
 from datetime import date,timedelta
 from sqlalchemy import select
-from fastapi.responses import FileResponse
+from .downloads import directory as download_directory,response as download_response
 from . import overtime as ot,models as m
 from .db import revision,ROOT
 from .repository import require
@@ -61,5 +61,5 @@ def register(app,service):
         ws.freeze_panes='A2';ws.column_dimensions['D'].width=60
         total=wb.create_sheet('Tong hop');total.append(['ID','Nhân sự','Tháng','Phút đã xác nhận'])
         for r in raw['summary']:total.append([r['employee_id'],r['employee_name'],r['month'],r['minutes']]);total.cell(total.max_row,2).data_type='s'
-        path=ROOT/'artifacts'/'exports'/f'Them_gio_{year}_{uuid4().hex[:8]}.xlsx';path.parent.mkdir(parents=True,exist_ok=True);wb.save(path);wb.close()
-        return FileResponse(path,filename=path.name)
+        path=download_directory()/f'Them_gio_{year}_{uuid4().hex[:8]}.xlsx';wb.save(path);wb.close()
+        return download_response(path)

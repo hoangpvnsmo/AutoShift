@@ -100,23 +100,25 @@ def breakdown(data,codes):
 
 
 def annual_report(s,year):
-    from .repository import codes_for
+    from .schedule_sources import version_frames
     from .cascade_model import CascadeFrame
-    frames=[];sources=[];totals={};D=current_policy(s)['minutes_per_credit']
-    for month in s.scalars(select(m.PlanningMonth).where(m.PlanningMonth.year==year).order_by(m.PlanningMonth.month)):
-        row=s.get(m.BusinessSchedule,month.id)
+    p=current_policy(s);manual=captured_entries(s,year) if p['enabled'] else []
+    frames=[];sources=[];totals={};D=p['minutes_per_credit']
+    months=list(s.execute(select(m.PlanningMonth,m.BusinessSchedule).outerjoin(m.BusinessSchedule,
+        m.BusinessSchedule.month_id==m.PlanningMonth.id).where(m.PlanningMonth.year==year).order_by(m.PlanningMonth.month)))
+    loaded=version_frames(s,[row.v1_id if row and row.approved_at else month.baseline_version_id for month,row in months])
+    for month,row in months:
         official=bool(row and row.approved_at)
         vid=row.v1_id if official else (row.v0_id if row and row.v0_id else month.baseline_version_id)
         if not vid:continue
-        snap=require(s,m.InputSnapshot,require(s,m.ScheduleVersion,vid).snapshot_id);data,_=deserialize(snap.payload);data=attach(s,data)
-        codes=codes_for(s,vid);frames.append(CascadeFrame(month.id,data,(),codes,vid));sources.append(dict(month=month.month,version_id=vid,kind='V1' if official else 'V0'))
+        _,snap,codes=loaded[vid];data,_=deserialize(snap.payload);data=attach(s,data,policy_data=p,entries_data=manual)
+        frames.append(CascadeFrame(month.id,data,(),codes,vid));sources.append(dict(month=month.month,version_id=vid,kind='V1' if official else 'V0'))
         for i,b in breakdown(data,codes).items():
             e=next(e for e in data.employees if e.id==i)
             item=totals.setdefault(i,dict(employee_id=i,name=e.name,base_credit=0,shift_extra_minutes=0,outside_extra_minutes=0,recorded_minutes=0,remaining_minutes=0,standard_credit=0))
             for key in ('base_credit','shift_extra_minutes','standard_credit'):item[key]+=b[key]
             item['recorded_minutes' if official else 'remaining_minutes']+=b['base_credit']*D+b['shift_extra_minutes']
-    p=current_policy(s)
-    for r in captured_entries(s,year) if p['enabled'] else []:
+    for r in manual:
         if r['employee_id'] not in totals:
             e=require(s,m.Employee,r['employee_id']);totals[e.id]=dict(employee_id=e.id,name=e.name,base_credit=0,shift_extra_minutes=0,outside_extra_minutes=0,recorded_minutes=0,remaining_minutes=0,standard_credit=0)
         totals[r['employee_id']]['outside_extra_minutes']+=r['minutes'];totals[r['employee_id']]['recorded_minutes']+=r['minutes']

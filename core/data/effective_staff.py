@@ -28,6 +28,23 @@ def shift_days(data, employee, days):
     return [d for d in days if employee_on(data, employee, d).group == 'SHIFT']
 
 
+def calendar_states(data):
+    """Only changing employees need a daily projection in API presentation."""
+    from .calendar_utils import month_days
+    config=data.rules.get('admin_support_permissions',{})
+    ids=set(data.rules.get('staff_changes',{}))|set(data.rules.get('dated_shift_permissions',{}))|set(config.get('defaults',{}))
+    ids.update(str(row['employee_id']) for row in config.get('exceptions',[]))
+    out={}
+    for employee in data.employees:
+        if str(employee.id) not in ids:continue
+        rows={}
+        for day in month_days(data.year,data.month):
+            e=employee_on(data,employee,day)
+            rows[str(day)]=dict(group=e.group,is_leader=e.is_leader,allowed_shifts=list(e.allowed_shifts),active=e.active,support_allowed=e.support_allowed)
+        out[employee.id]=rows
+    return out
+
+
 def admin_support_allowed(data, employee_id, day):
     """Inclusive dated exception wins; missing settings preserve existing rights."""
     config = data.rules.get('admin_support_permissions', {})

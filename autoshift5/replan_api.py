@@ -3,7 +3,7 @@ from dataclasses import asdict
 from datetime import date
 from uuid import uuid4
 from sqlalchemy import select
-from fastapi.responses import FileResponse
+from .downloads import directory as download_directory,response as download_response
 from core.data.calendar_utils import month_days
 from . import models as m,replan as r
 from .domain import Conflict,changed_cells,deserialize
@@ -118,5 +118,5 @@ def register(app,service,manager):
             for e in cal['employees']:
                 ws.append([e['id'],e['name']]+[codes[e['id'],d['date']] for d in cal['days']]);ws.cell(ws.max_row,2).data_type='s'
             ws.freeze_panes='C2';ws.column_dimensions['B'].width=28
-        path=ROOT/'artifacts'/'exports'/f'V0_{plan_id}_R{number}_{uuid4().hex[:8]}.xlsx';path.parent.mkdir(parents=True,exist_ok=True);wb.save(path);wb.close()
-        return FileResponse(path,filename=f'V0_{plan_id}_R{number}.xlsx')
+        path=download_directory()/f'V0_{plan_id}_R{number}_{uuid4().hex[:8]}.xlsx';wb.save(path);wb.close()
+        return download_response(path,filename=f'V0_{plan_id}_R{number}.xlsx')

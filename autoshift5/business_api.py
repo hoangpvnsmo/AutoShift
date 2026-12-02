@@ -11,6 +11,7 @@ from .repository import require
 from .serialization import row_dict
 from .schemas import CellEdit,Revision
 from .domain import Conflict, deserialize
+from .downloads import directory as download_directory,response as download_response
 
 
 class Approval(BaseModel):
@@ -50,14 +51,14 @@ def register(app: FastAPI, service):
         with service.sessions.begin() as s:
             from .publications import selected_version
             row=b.read_lifecycle(s,month_id)
-            data,prefs,codes,snap=b.frame(s,row,kind,version_id=selected_version(s,row,kind,published))
-            path=ROOT/'artifacts'/'business_exports'/f'AutoShift_{data.year}_{data.month}_{kind}_{uuid4().hex}.xlsx'
+            data,prefs,codes,snap=b.frame(s,row,kind,version_id=selected_version(s,row,kind,published),live=kind=='V2')
+            path=download_directory()/f'AutoShift_{data.year}_{data.month}_{kind}_{uuid4().hex}.xlsx'
             path.parent.mkdir(parents=True,exist_ok=True)
             write_full_report(path,data,codes,validate_quality(data,codes,prefs=prefs,work_policy=snap.work_policy))
-        return FileResponse(path,filename=f'AutoShift_{data.year}_{data.month}_{kind}.xlsx')
+        return download_response(path,filename=f'AutoShift_{data.year}_{data.month}_{kind}.xlsx')
 
     @app.get('/api/business/months/{month_id}')
-    def calendar(month_id:int, kind:Literal['V0','V1','V2']='V0',published:bool=False):
+    def calendar(month_id:int, kind:Literal['V0','V1','V2']='V0',published:bool=False,include_year:bool=False):
         with service.sessions.begin() as s:
             row=b.read_lifecycle(s,month_id)
             state={**row_dict(row),'v0_id':row.v0_id}
@@ -83,23 +84,28 @@ def register(app: FastAPI, service):
             vid=selected_version(s,row,kind,published)
             state['view_version_id']=vid
             state['is_published_view']=kind=='V1' and published
-            data,prefs,codes,snap=b.frame(s,row,kind,version_id=vid)
+            data,prefs,codes,snap=b.frame(s,row,kind,version_id=vid,live=kind=='V2')
             state['disabled_validation_rules']=['B_WORK_TIME'] if data.rules.get('validate_nonshift_work_time') is False else []
             prior_months=s.scalars(select(m.PlanningMonth).where(m.PlanningMonth.year==data.year,m.PlanningMonth.month<data.month)).all()
             approved_prior={x.month for x in prior_months if (s.get(m.BusinessSchedule,x.id) and s.get(m.BusinessSchedule,x.id).approved_at)}
             state['approved_history_gaps']=sorted(set(range(1,data.month))-approved_prior)
             state['boundary_history_days']=b.hard_history_days(data)
             result=b.check_grid(data,codes,prefs,snap.work_policy)
-            base=service.calendar(month_id,vid)
+            base=service.calendar_in_session(s,month_id,vid)
             base['assignments']=[dict(employee_id=i,day=str(d),code=c) for (i,d),c in codes.items()]
+            base['snapshot_validation']=base['validation']
             base['validation']=result['report']
+            base['validation_scope']='CURRENT_OPERATIONAL_POLICY' if kind=='V2' else 'SNAPSHOT'
+            from core.data.effective_staff import calendar_states
+            base['effective_staff']=calendar_states(data)
             context=b.metric_context(s,data.year,'V2' if kind=='V2' else ('V0' if kind=='V0' else 'APPROVED'))
-            from .overtime import attach,annual_report
-            stats=b.metrics(attach(s,data),codes,context)
-            yearly={e['employee_id']:e for e in annual_report(s,data.year)['employees']}
-            for i,values in stats.items():
-                values.update({k:yearly.get(i,{}).get(k,0) for k in ('recorded_credit','remaining_credit','forecast_credit','deviation_credit')})
-            return dict(lifecycle=state,calendar=base,checks=result['checks'],findings=result['findings'],metrics=stats)
+            stats=b.metrics(data,codes,context)
+            if include_year:
+                from .overtime import annual_report
+                yearly={e['employee_id']:e for e in annual_report(s,data.year)['employees']}
+                for i,values in stats.items():
+                    values.update({k:yearly.get(i,{}).get(k) for k in ('recorded_credit','remaining_credit','forecast_credit','deviation_credit')})
+            return dict(lifecycle=state,calendar=base,checks=result['checks'],findings=result['findings'],metrics=stats,year_metrics_loaded=include_year)
 
     @app.post('/api/business/months/{month_id}/draft')
     def draft(month_id:int,payload:Draft):
@@ -157,18 +163,22 @@ def register(app: FastAPI, service):
     def year_metrics(year:int):
         with service.sessions() as s:
             totals={};missing=[];approved=[]
-            contexts={key:b.metric_context(s,year,source) for key,source in [('plan','V0'),('approved','APPROVED'),('future','FORECAST')]}
+            from .schedule_sources import version_frames
+            all_contexts=b.metric_context(s,year,('V0','APPROVED','FORECAST'))
+            contexts={key:all_contexts[source] for key,source in [('plan','V0'),('approved','APPROVED'),('future','FORECAST')]}
             contexts['forecast']=contexts['future']
-            for month in s.scalars(select(m.PlanningMonth).where(m.PlanningMonth.year==year).order_by(m.PlanningMonth.month)):
-                row=b.read_lifecycle(s,month.id)
+            months=list(s.execute(select(m.PlanningMonth,m.BusinessSchedule).outerjoin(m.BusinessSchedule,
+                m.BusinessSchedule.month_id==m.PlanningMonth.id).where(m.PlanningMonth.year==year).order_by(m.PlanningMonth.month)))
+            loaded=version_frames(s,[vid for month,row in months for vid in (month.baseline_version_id,row.v1_id if row else None)])
+            for month,state in months:
+                row=state or m.BusinessSchedule(month_id=month.id,planning_month=month)
                 if row.approved_at: approved.append(month.month)
                 else: missing.append(month.month)
                 for bucket,vid in [('plan',row.v0_id),('approved',row.v1_id if row.approved_at else None),('future',row.v0_id if not row.approved_at else None),('forecast',row.v1_id if row.approved_at else row.v0_id)]:
                     if not vid: continue
-                    from .repository import codes_for
-                    snap=require(s,m.InputSnapshot,require(s,m.ScheduleVersion,vid).snapshot_id)
+                    _,snap,codes=loaded[vid]
                     data,_=deserialize(snap.payload)
-                    stats=b.metrics(data,codes_for(s,vid),contexts[bucket])
+                    stats=b.metrics(data,codes,contexts[bucket])
                     for e in data.employees:
                         item=totals.setdefault(e.id,dict(employee_id=e.id,name=e.name,group=e.group,allowed_shifts=list(e.allowed_shifts),plan={},approved={},future={},forecast={}))
                         for k,v in stats[e.id].items():
