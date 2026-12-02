@@ -239,7 +239,7 @@ class Service:
             a, b = require(s, m.ScheduleVersion, left), require(s, m.ScheduleVersion, right)
             if a.month_id != b.month_id:
                 raise ValueError('Chỉ so sánh phiên bản cùng tháng.')
-            changes = changed_cells(codes_for(s, left), codes_for(s, right))
+            changes = changed_cells(codes_for(s, left), codes_for(s, right),allow_roster_change=True)
             return dict(changed_cells=len(changes), changes=changes, before=validation_for(s, left), after=validation_for(s, right))
 
     def confirm(self, version_id, payload):
@@ -415,7 +415,8 @@ class Service:
                 snap = snapshot(s, month.id, context=context)
                 snapshots.append(snap.id)
             balance_context={}
-            if payload.mode=='REPAIR' and payload.repair_balance:
+            from .overtime import current_policy
+            if (payload.mode=='REPAIR' and payload.repair_balance) or (payload.mode=='FRESH' and current_policy(s)['enabled']):
                 from .repair_balance_context import capture_context
                 balance_context={'repair_balance_context':capture_context(s,months)}
             run = m.SolverRun(id=str(uuid4()), scope_key='workspace', month_id=payload.month_id,

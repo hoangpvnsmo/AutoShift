@@ -47,6 +47,7 @@ class CascadeFrame:
     fixed_prefs: tuple = ()
     fixed_policy: dict | None = None
     snapshot_id: str | None = None
+    hard_baseline: dict | None = None
 
 
 def previous_with(data,codes):

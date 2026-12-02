@@ -37,6 +37,24 @@ class Permission(Base):
     __table_args__ = (UniqueConstraint('employee_id', 'shift', 'valid_from'), CheckConstraint('shift IN (1,2,3)'),)
 
 
+class AdminSupportDefault(Base):
+    """One optional default per employee, independent of planning months."""
+    __tablename__ = 'admin_support_defaults'
+    employee_id: Mapped[int] = mapped_column(ForeignKey('employees.id'), primary_key=True)
+    allowed: Mapped[bool] = mapped_column(Boolean)
+
+
+class AdminSupportException(Base):
+    __tablename__ = 'admin_support_exceptions'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey('employees.id'), index=True)
+    valid_from: Mapped[date] = mapped_column(Date)
+    valid_until: Mapped[date] = mapped_column(Date)
+    allowed: Mapped[bool] = mapped_column(Boolean)
+    __table_args__ = (CheckConstraint('valid_until>=valid_from'),
+                     UniqueConstraint('employee_id','valid_from','valid_until'))
+
+
 class WorkCode(Base):
     __tablename__ = 'work_codes'
     code: Mapped[str] = mapped_column(String(5), primary_key=True)
@@ -70,6 +88,52 @@ class AnnualPlan(Base):
     assumptions: Mapped[str] = mapped_column(Text, default='')
     baseline_frozen: Mapped[bool] = mapped_column(Boolean, default=False)
     __table_args__ = (CheckConstraint('year BETWEEN 1900 AND 2200'),)
+
+
+class AnnualRevision(Base):
+    """Full-year manifest of immutable versions; unchanged months share references."""
+    __tablename__ = 'annual_revisions'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey('annual_plans.id'), index=True)
+    number: Mapped[int] = mapped_column(Integer)
+    source_id: Mapped[int | None] = mapped_column(ForeignKey('annual_revisions.id'))
+    run_id: Mapped[str | None] = mapped_column(ForeignKey('solver_runs.id'))
+    effective_date: Mapped[date] = mapped_column(Date)
+    reason: Mapped[str] = mapped_column(Text)
+    versions: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (UniqueConstraint('plan_id','number'),UniqueConstraint('run_id'))
+
+
+class OvertimePolicy(Base):
+    __tablename__='overtime_policy'
+    id: Mapped[int]=mapped_column(primary_key=True)
+    payload: Mapped[dict]=mapped_column(JSON)
+
+
+class OvertimeEntry(Base):
+    __tablename__='overtime_entries'
+    id: Mapped[str]=mapped_column(String(36),primary_key=True)
+    employee_id: Mapped[int]=mapped_column(ForeignKey('employees.id'),index=True)
+    day: Mapped[date]=mapped_column(Date,index=True)
+    description: Mapped[str]=mapped_column(Text)
+    minutes: Mapped[int]=mapped_column(Integer)
+    status: Mapped[str]=mapped_column(String(12),default='DRAFT')
+    revision: Mapped[int]=mapped_column(Integer,default=1)
+    confirmed_by: Mapped[str | None]=mapped_column(String(200))
+    confirmed_at: Mapped[datetime | None]=mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+    __table_args__=(CheckConstraint("minutes>0 AND status IN ('DRAFT','CONFIRMED','CANCELLED')"),)
+
+
+class OvertimeRevision(Base):
+    __tablename__='overtime_revisions'
+    id: Mapped[int]=mapped_column(primary_key=True)
+    entry_id: Mapped[str]=mapped_column(ForeignKey('overtime_entries.id'),index=True)
+    revision: Mapped[int]=mapped_column(Integer)
+    payload: Mapped[dict]=mapped_column(JSON)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+    __table_args__=(UniqueConstraint('entry_id','revision'),)
 
 
 class PlanningMonth(Base):

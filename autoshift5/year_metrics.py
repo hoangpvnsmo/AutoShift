@@ -7,6 +7,8 @@ from math import gcd
 from core.data.calendar_utils import month_days, standard_credit
 from core.validation.credit_checks import request_map, target_credit
 from core.validation.transition_checks import transition_config
+from core.data.effective_staff import employee_on
+from core.data.overtime import ConvertedBalance
 
 ONE=timedelta(days=1)
 SHIFT={'1','2','3'}
@@ -58,12 +60,13 @@ class YearMetrics:
             for e in data.employees:
                 if e.group!='SHIFT':continue
                 ratio=Fraction(target_credit(data,e),standard) if standard else Fraction(1)
-                eligible=[d for d in days if req.get((e.id,d)) not in ('OFF','CT','DT','BKD')]
+                eligible=[d for d in days if employee_on(data,e,d).group=='SHIFT' and req.get((e.id,d)) not in ('OFF','CT','DT','BKD')]
                 self.weights['total_shifts'][e.id]+=round(1000*len(eligible)*ratio)
                 self.weights['weekend_shifts'][e.id]+=round(1000*sum(d.weekday()>=5 for d in eligible)*ratio)
             for sat,sun,pairs,required in weekend_records(data,known):
                 for e in data.employees:
                     if e.group!='SHIFT':continue
+                    if any(employee_on(data,e,d).group!='SHIFT' for d in (sat,sun)):continue
                     i=e.id
                     if not all((i,d) in known for d in required):
                         self.pending.append(dict(employee_id=i,saturday=str(sat),sunday=str(sun)));continue
@@ -73,6 +76,11 @@ class YearMetrics:
                             and all(self.requests.get((i,d))!=shift for d,shift in pairs)):
                         self.weights['full_weekends'][i]+=1
         self.weights={name:normalized({i:values.get(i,0) for i in self.ids}) for name,values in self.weights.items()}
+        self.converted=ConvertedBalance(frames)
+        if self.converted.enabled:
+            for name in ('total_shifts','weekend_shifts'):
+                self.weights[name]=self.converted.adjusted_weights(self.weights[name])
+            self.weights['converted_minutes']=self.converted.weights
         self.full_ceiling=max((sum(self.weights['full_weekends'].values())*sum(event[0]==i for event in self.events)//w
             for i,w in self.weights['full_weekends'].items() if w),default=0)
         self.full_floor=sum(self.full(j,self.original) for j in range(len(self.events)))
@@ -97,10 +105,15 @@ class YearMetrics:
                 else:admin+=sum(c in SHIFT for c in values)
         full=[self.full(j,codes) for j in range(len(self.events))]
         for (i,*_),value in zip(self.events,full):rows[i]['full_weekends']+=value
+        if self.converted.enabled:
+            converted=self.converted.counts(codes)
+            for i,row in rows.items():row['converted_minutes']=converted.get(i,0)
         return rows,monthly,full,(excess,admin)
 
     def score(self,rows,monthly,resource,changed=0):
         out=list(resource)
+        if self.converted.enabled:
+            out.extend(weighted_deviation({i:r['converted_minutes'] for i,r in rows.items()},self.weights['converted_minutes']))
         for name in ('total_shifts','weekend_shifts'):
             out.extend(weighted_deviation({i:r[name] for i,r in rows.items()},self.weights[name]))
         name='full_weekends';weights=self.weights[name];W=sum(weights.values())
@@ -129,7 +142,10 @@ class YearMetrics:
         ranges={name:dict(min=min((r[name] for r in rows.values()),default=0),max=max((r[name] for r in rows.values()),default=0),
             gap=max((r[name] for r in rows.values()),default=0)-min((r[name] for r in rows.values()),default=0))
             for name in ('total_shifts','weekend_shifts','full_weekends')}
+        if self.converted.enabled:
+            values=[r.get('converted_minutes',0) for r in rows.values()]
+            ranges['converted_minutes']=dict(min=min(values,default=0),max=max(values,default=0),gap=max(values,default=0)-min(values,default=0))
         return dict(employees=employees,ranges=ranges,resource=dict(shift_overtime=resource[0],admin_support=resource[1]),
             score=list(self.score(rows,monthly,resource,changed)),changed_cells=changed,
-            counted_weekends=len({sun for i,sat,sun,pairs in self.events}),pending_weekends=self.pending,
+            counted_weekends=len({sun for i,sat,sun,pairs in self.events}),pending_weekends=self.pending,converted_enabled=self.converted.enabled,minutes_per_credit=self.converted.policy['minutes_per_credit'],
             policy='Ca trực 1/2/3; T7/CN kể cả lễ; nghỉ trọn theo giờ thực và ghép biên. Mục tiêu theo ngày khả dụng và tỷ lệ công chuẩn; không tách phụ trách khỏi nhóm trực.')

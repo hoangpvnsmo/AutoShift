@@ -47,6 +47,13 @@ def initialize(engine):
 
 
 def install_guards(conn):
+    if conn.exec_driver_sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='overtime_revisions'").scalar():
+        for action in ('UPDATE','DELETE'):
+            conn.exec_driver_sql(f"CREATE TRIGGER IF NOT EXISTS protect_overtime_revision_{action.lower()} BEFORE {action} ON overtime_revisions BEGIN SELECT RAISE(ABORT, 'immutable overtime history'); END")
+        conn.exec_driver_sql("CREATE TRIGGER IF NOT EXISTS protect_overtime_delete BEFORE DELETE ON overtime_entries BEGIN SELECT RAISE(ABORT, 'cancel overtime instead of deleting history'); END")
+    if conn.exec_driver_sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='annual_revisions'").scalar():
+        for action in ('UPDATE','DELETE'):
+            conn.exec_driver_sql(f"CREATE TRIGGER IF NOT EXISTS protect_annual_revision_{action.lower()} BEFORE {action} ON annual_revisions BEGIN SELECT RAISE(ABORT, 'immutable annual revision'); END")
     conn.exec_driver_sql('DROP TRIGGER IF EXISTS business_approval_immutable')
     conn.exec_driver_sql("""CREATE TRIGGER business_approval_immutable BEFORE UPDATE ON business_schedules
         WHEN OLD.approved_at IS NOT NULL AND (NEW.v1_id IS NOT OLD.v1_id OR NEW.approved_at IS NOT OLD.approved_at OR NEW.approved_by IS NOT OLD.approved_by)

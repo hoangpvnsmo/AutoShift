@@ -16,8 +16,8 @@ const leaders=(d:string,s:number)=>props.data.employees.filter(e=>e.is_leader&&c
 const demand=(d:string,s:number)=>props.data.demands.find(v=>v.day===d&&v.shift===s)?.count??0
 const detail=ref<any>()
 const vCellFocus={mounted:(el:HTMLSelectElement)=>el.focus()}
-const extraStats=['total_shifts','CT','DT','BKD','OFF','T','target','overtime','weekend','holiday']
-const extraLabels=['Tổng ca','CT','ĐT','BKD','OFF','HC','Công chuẩn','Vượt','Cuối tuần','Lễ']
+const extraStats=['total_shifts','CT','DT','BKD','OFF','T','target','overtime','weekend','holiday','base_credit','shift_extra_credit','outside_extra_credit','extra_credit','total_converted_credit','recorded_credit','remaining_credit','forecast_credit','deviation_credit']
+const extraLabels=['Tổng ca','CT','ĐT','BKD','OFF','HC','Công chuẩn','Vượt','Cuối tuần','Lễ','Công cơ bản','TG ca (công)','TG ngoài (công)','Công TG','Công QĐ','Đã ghi (năm)','Còn (năm)','Dự báo (năm)','Lệch (năm)']
 </script>
 <template>
 <div class="schedule-scroll"><table class="schedule-table" aria-label="Lịch trực toàn phòng">
@@ -31,7 +31,7 @@ const extraLabels=['Tổng ca','CT','ĐT','BKD','OFF','HC','Công chuẩn','Vư�
  <span v-else class="original-code">{{code(e.id,d.date)==='OFF'?'':code(e.id,d.date)??'·'}}</span>
  <small v-if="reference&&reference[key(e.id,d.date)]!==code(e.id,d.date)" class="previous-code">cũ {{reference[key(e.id,d.date)]==='OFF'?'OFF':reference[key(e.id,d.date)]}}</small>
  <span v-if="overlay&&requests[key(e.id,d.date)]" class="request-overlay">{{requests[key(e.id,d.date)].code}}<sup>⋆</sup></span><span v-if="locks.has(key(e.id,d.date))" class="lock-icon">▣</span>
- </td><td class="total">{{total(e.id)}}</td><td v-for="s in [1,2,3]" :key="s">{{data.days.filter(d=>code(e.id,d.date)===String(s)).length}}</td><template v-if="metrics"><td v-for="k in extraStats" :key="k">{{metrics[e.id]?.[k]??0}}</td></template></tr>
+ </td><td class="total">{{total(e.id)}}</td><td v-for="s in [1,2,3]" :key="s">{{data.days.filter(d=>code(e.id,d.date)===String(s)).length}}</td><template v-if="metrics"><td v-for="k in extraStats" :key="k">{{Number.isInteger(metrics[e.id]?.[k]??0)?metrics[e.id]?.[k]??0:Number(metrics[e.id]?.[k]).toFixed(3)}}</td></template></tr>
  </template></tbody>
  <tfoot v-if="businessChecks"><tr v-for="row in businessChecks" :key="row.label"><th colspan="2" class="footer-label">{{row.label}}</th><td v-for="d in days" :key="d.date" :class="'check-'+row.cells.find((c:any)=>c.date===d.date)?.status" :title="JSON.stringify(row.cells.find((c:any)=>c.date===d.date))" @click="detail=row.cells.find((c:any)=>c.date===d.date)">{{row.cells.find((c:any)=>c.date===d.date)?.status==='NA'?'N/A':`${row.cells.find((c:any)=>c.date===d.date)?.actual_value}/${row.cells.find((c:any)=>c.date===d.date)?.required_value}`}}</td><td :colspan="4+(metrics?extraStats.length:0)"></td></tr></tfoot><tfoot v-else><tr v-for="s in [1,2,3]" :key="s"><th colspan="2" class="footer-label">Ca {{s}} · số người / nhu cầu</th><td v-for="d in days" :key="d.date" :class="{shortage:count(d.date,s)!==demand(d.date,s)||leaders(d.date,s)<data.min_leaders_per_shift}" :title="`Phụ trách: ${leaders(d.date,s)} / ${data.min_leaders_per_shift}`">{{count(d.date,s)}}<small>/{{demand(d.date,s)}}</small></td><td colspan="4"></td></tr></tfoot>
 </table><p v-if="detail" role="status">{{detail.rule_id}} · {{detail.date}} · ca {{detail.shift}} · {{detail.actual_value}}/{{detail.required_value}} · ID {{detail.employee_ids.join(', ')}} · {{detail.message}}</p><p v-if="!people.length" class="empty">Không có nhân sự phù hợp bộ lọc.</p></div>

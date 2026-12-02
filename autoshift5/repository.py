@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from core.data.models import MonthData, Employee as DomainEmployee, Request as DomainRequest
 from core.data.calendar_utils import month_days
+from core.data.effective_staff import employee_on
 from core.objectives.preference_checks import Preference as DomainPreference, validate_preferences
 from core.validation.credit_checks import demand_requirements
 from validator.hard_rules import config_result
@@ -45,6 +46,17 @@ def load_month(s: Session, month_id: int) -> tuple[MonthData, tuple]:
     previous = {(p.employee_id, p.day): p.code for p in s.scalars(select(m.HistoricalAssignment).where(m.HistoricalAssignment.month_id == month_id))}
     rules = deepcopy(require(s, m.RuleProfile, month.rule_profile_id).rules)
     data = MonthData(month.year, month.month, holidays, tuple(people), req, previous, rules)
+    if rules.get('staff_changes'):
+        envelope=[]
+        for e in data.employees:
+            allowed=tuple(sorted({k for d in month_days(month.year,month.month) for k in employee_on(data,e,d).allowed_shifts}))
+            # An inactive month retains its static envelope for historical identity;
+            # date-effective eligibility still forbids every shift on inactive days.
+            envelope.append(replace(e,allowed_shifts=allowed or e.allowed_shifts))
+        data=replace(data,employees=tuple(envelope))
+    from .admin_support import attach as attach_admin_support
+    data=attach_admin_support(s,data)
+    rules=data.rules
     expected = demand_requirements(data)
     for v in s.scalars(select(m.Demand).where(m.Demand.month_id == month_id)):
         if expected.get((v.day, v.shift)) != v.count:
@@ -68,12 +80,32 @@ def load_month(s: Session, month_id: int) -> tuple[MonthData, tuple]:
             for k in range(1,history_length(data)+1):
                 key=e.id,first-timedelta(days=k)
                 if key in confirmed:previous[key]=confirmed[key]
-    return data, validate_preferences(data, prefs)
+    from .overtime import attach
+    return attach(s,data), validate_preferences(data, prefs)
 
 
 def codes_for(s: Session, version_id: str) -> dict:
     require(s, m.ScheduleVersion, version_id)
     return {(a.employee_id, a.day): a.code for a in s.scalars(select(m.Assignment).where(m.Assignment.version_id == version_id))}
+
+
+def align_reference(data,codes,as_of):
+    """Add empty comparison slots for explicitly declared future entrants only.
+
+    This does not invent historical actual assignments or modify old versions.
+    """
+    expected={(e.id,d) for e in data.employees for d in month_days(data.year,data.month)}
+    if set(codes)==expected:return codes
+    if set(codes)-expected:raise ValueError('Lịch tham chiếu có nhân sự ngoài phạm vi mới.')
+    from .validation import shift_start
+    people={e.id:e for e in data.employees};aligned=dict(codes)
+    for key in expected-set(codes):
+        i,d=key
+        if str(i) not in data.rules.get('staff_changes',{}):raise ValueError('Thiếu ô tham chiếu chưa có khai báo nhân sự mới.')
+        if employee_on(data,people[i],d).group!='INACTIVE' and shift_start(data,d,'OFF')<=as_of:
+            raise ValueError('Nhân sự mới đã có ngày bắt đầu nhưng thiếu lịch thực tế; cần khai báo lịch sử trước khi REPAIR.')
+        aligned[key]='OFF'
+    return aligned
 
 
 def application_sources() -> dict:
@@ -91,7 +123,7 @@ def runtime_versions():
             ('ortools','protobuf','openpyxl','sqlalchemy','pydantic')}}
 
 
-def snapshot(s, month_id, *, data=None, prefs=None, context=None):
+def snapshot(s, month_id, *, data=None, prefs=None, context=None, work_policy=...):
     if data is None:
         data, prefs = load_month(s, month_id)
     raw = serialize(data, prefs or ())
@@ -99,7 +131,7 @@ def snapshot(s, month_id, *, data=None, prefs=None, context=None):
     raw['_runtime_versions']=runtime_versions()
     profile = require(s, m.RuleProfile, require(s, m.PlanningMonth, month_id).rule_profile_id)
     snap = m.InputSnapshot(id=str(uuid4()), month_id=month_id, revision=revision(s),
-        digest=digest(raw), payload=raw, source_hashes=application_sources(), work_policy=profile.work_policy)
+        digest=digest(raw), payload=raw, source_hashes=application_sources(), work_policy=profile.work_policy if work_policy is ... else work_policy)
     s.add(snap)
     s.flush()
     return snap
@@ -125,8 +157,12 @@ def save_version(s, month_id, snap, codes, validation, *, source, parent=None, p
     if repair is not None:
         s.add(m.ObjectiveScore(version_id=v.id, layer='REPAIR', value=repair['vector']))
     if parent:
+        before=codes_for(s,parent)
+        # New roster members have no prior assignment; their addition is recorded
+        # in the immutable input snapshot, not as a fictional OFF assignment.
+        common={k:codes[k] for k in codes if k in before}
         s.add_all(m.ScheduleChange(version_id=v.id, employee_id=c['employee_id'], day=date.fromisoformat(c['day']),
-                                  before=c['before'], after=c['after']) for c in changed_cells(codes_for(s, parent), codes))
+                                  before=c['before'], after=c['after']) for c in changed_cells({k:before[k] for k in common}, common))
     s.flush()
     if status != 'DRAFT':
         v.status = status

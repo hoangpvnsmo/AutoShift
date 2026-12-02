@@ -4,13 +4,14 @@ from collections.abc import Mapping
 from datetime import date, timedelta
 from core.data.calendar_utils import month_days
 from core.validation.credit_checks import demand_requirements, check_work_credit
-from core.validation.admin_checks import validate_admin_requests
+from core.validation.admin_checks import validate_admin_requests, admin_allowed
 from core.validation.sequence_checks import sequence_limits
 from core.validation.transition_checks import transition_config
 from core.objectives.preference_checks import validate_preferences
 from .catalog import RULES
 from .result import Finding, RuleResult, ValidationReport, Severity, Status
 from .structure import grid_result, history_result
+from core.data.effective_staff import employee_on
 
 SHIFT = frozenset(('1','2','3'))
 NONSHIFT = frozenset(('OFF','CT','DT','BKD'))
@@ -99,7 +100,7 @@ def validate_hard_rules(data, cells, *, prefs=(), source='codes'):
                 if not n: fail('A01','Không có người trực ca.',d=d,s=s,expected='>=1',actual=n)
                 if n<lim['min']: fail('A02','Thiếu người trực ca.',d=d,s=s,expected=lim['min'],actual=n)
                 if n>lim['max']: fail('A04','Vượt số người tối đa.',d=d,s=s,expected=lim['max'],actual=n)
-                leaders=sum(people[i].is_leader and people[i].group=='SHIFT' for i in staff)
+                leaders=sum(employee_on(data,people[i],d).is_leader and employee_on(data,people[i],d).group=='SHIFT' for i in staff)
                 if leaders<r['min_leaders_per_shift']: fail('A03','Thiếu phụ trách ca.',d=d,s=s,expected=r['min_leaders_per_shift'],actual=leaders)
                 if n!=demands[d,s]: fail('C_DEMAND','Không đúng nhu cầu ngày/ca.',d=d,s=s,expected=demands[d,s],actual=n)
                 if history_ok:
@@ -107,13 +108,17 @@ def validate_hard_rules(data, cells, *, prefs=(), source='codes'):
                     if carry<r['min_previous_day_staff']: fail('A07','Thiếu người trực nối tiếp từ ngày trước.',d=d,s=s,expected=r['min_previous_day_staff'],actual=carry,related=prev)
         max_night,max_work=sequence_limits(data); credit_totals=Counter()
         for i,e in people.items():
+            original_person=e
             night=work=0; n_admin=0
             if history_ok:
                 for k in range(max(max_night,max_work),0,-1):
                     c=data.previous[i,days[0]-timedelta(days=k)]
                     night=night+1 if c=='1' else 0; work=work+1 if c in SHIFT else 0
             for d in days:
+                e=employee_on(data,original_person,d)
                 c=codes[i,d]; fixed=req.get((i,d)); s=int(c) if c in SHIFT else None
+                if e.group=='INACTIVE' and c!='OFF':
+                    fail('A06','Nhân sự không tham gia ở ngày này phải OFF.',i,d,actual=c)
                 credit_totals[e.group]+=r['work_credit'][c]
                 if s is not None and s not in e.allowed_shifts:
                     fail('A06','Ca không thuộc quyền đi ca.',i,d,s,expected=e.allowed_shifts,actual=s)
@@ -126,8 +131,8 @@ def validate_hard_rules(data, cells, *, prefs=(), source='codes'):
                 if e.group=='ADMIN':
                     if s is not None:
                         n_admin+=1
-                        if not (reqpolicy.enabled and s in reqpolicy.allowed_shifts and s in e.allowed_shifts and not e.is_leader and d.weekday()<5 and (d not in data.holidays or reqpolicy.allow_holiday)):
-                            fail('D_ALLOWED','Ca ADMIN trái chính sách huy động.',i,d,s,expected='ADMIN được bật, ca 2/3 hợp quyền, ngày hợp lệ',actual=c)
+                        if not admin_allowed(e,d,s,data,reqpolicy):
+                            fail('D_ALLOWED','ADMIN không có quyền hỗ trợ tại ngày này hoặc trái chính sách huy động.',i,d,s,expected='Có quyền hỗ trợ theo ngày; ca 2/3 hợp quyền; ngày hợp lệ',actual=c)
                     elif fixed is None:
                         expected='T' if d.weekday()<5 and d not in data.holidays else 'OFF'
                         if c!=expected: fail('D_T','Sai mã T/OFF của ADMIN.',i,d,expected=expected,actual=c)
@@ -135,7 +140,7 @@ def validate_hard_rules(data, cells, *, prefs=(), source='codes'):
                     night=night+1 if c=='1' else 0; work=work+1 if c in SHIFT else 0
                     if night>max_night: fail('B01','Vượt chuỗi ca đêm liên tiếp.',i,d,s,expected=max_night,actual=night,related=d-timedelta(days=night-1))
                     if work>max_work: fail('B03','Vượt chuỗi ngày trực liên tiếp.',i,d,s,expected=max_work,actual=work,related=d-timedelta(days=work-1))
-            if e.group=='ADMIN' and reqpolicy.max_shifts is not None and n_admin>reqpolicy.max_shifts:
+            if reqpolicy.max_shifts is not None and n_admin>reqpolicy.max_shifts:
                 fail('D06','Vượt giới hạn ca ADMIN trong tháng.',i,expected=reqpolicy.max_shifts,actual=n_admin)
         for rule in CHECK_IDS:
             if rule in ('A07','B01','B03') and not history_ok: continue

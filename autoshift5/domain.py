@@ -77,8 +77,8 @@ def numeric(codes: dict) -> dict:
     return {k: int(v) if v in ('1', '2', '3') else 0 for k, v in codes.items()}
 
 
-def changed_cells(before: dict, after: dict) -> list[dict]:
-    if set(before) != set(after):
+def changed_cells(before: dict, after: dict, *, allow_roster_change=False) -> list[dict]:
+    if set(before) != set(after) and not allow_roster_change:
         raise ValueError('Hai phiên bản không cùng nhân sự/ngày.')
-    return [dict(employee_id=i, day=str(d), before=before[i, d], after=after[i, d])
-            for i, d in sorted(before) if before[i, d] != after[i, d]]
+    return [dict(employee_id=i, day=str(d), before=before.get((i,d)), after=after.get((i,d)))
+            for i,d in sorted(set(before)|set(after)) if before.get((i,d))!=after.get((i,d))]

@@ -38,6 +38,7 @@ def add_terms(linked,ctx,codes,indices):
         value=linked.both([eq(i,sat,'OFF'),eq(i,sun,'OFF')]+[1-eq(i,d,s) for d,s in pairs],f'year_full_{i}_{sun}')
         counts['full_weekends'][i]+=value-full[n]
     out=[('OVER',resources[0]),('ADMIN',resources[1])]
+    if ctx.converted.enabled:out.extend(ctx.converted.terms(linked,codes,indices))
     def deviation(name):
         weights=ctx.weights[name];W=sum(weights.values());total=sum(counts[name].values());dev=[]
         cap=max(1,W*len(ctx.days)*len(weights))
@@ -91,7 +92,7 @@ def refine_windows(ctx,codes,options,*,deadline,window_months,emit,cancelled):
             # Global zero and equal-exposure arithmetic bounds need no re-proof.
             bound=None
             if index<2:bound=0
-            if 2<=index<=5 and point[1]==0:
+            if not ctx.converted.enabled and 2<=index<=5 and point[1]==0:
                 name='total_shifts' if index<4 else 'weekend_shifts';weights=ctx.weights[name]
                 if weights and len(set(weights.values()))==1 and min(weights.values())>0:
                     report=ctx.report(incumbent);total=sum(r[name] for r in report['employees']);n=len(weights);r=total%n

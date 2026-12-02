@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from datetime import timedelta
 from core.data.calendar_utils import month_days, standard_credit
+from core.data.effective_staff import employee_on
 from core.validation.transition_checks import transition_config
 from core.objectives.rest_checks import rest_windows
 from core.objectives.rotation_checks import preferred_rest_minutes
@@ -51,7 +52,8 @@ def validate_quality(data,cells,*,prefs=(),source='codes',work_policy=None,expec
     target={e.id:standard_credit(data) if e.target_credit is None else e.target_credit for e in data.employees}
     total={i:sum(n*data.rules['work_credit'][c] for c,n in row.items()) for i,row in counts.items()}
     missing={i:max(0,target[i]-v) for i,v in total.items()}; excess={i:max(0,v-target[i]) for i,v in total.items()}
-    st=[total[e.id] for e in shift]; supports=[sum(counts[e.id][s] for s in SHIFT) for e in admin]
+    st=[total[e.id] for e in shift]
+    supports=[sum(codes[e.id,d] in SHIFT for d in days if employee_on(data,e,d).group=='ADMIN') for e in data.employees if any(employee_on(data,e,d).group=='ADMIN' for d in days)]
     def sum_for(values,people): return sum(values[e.id] for e in people)
     done['C_TARGET']=measured('C_TARGET',(sum_for(missing,shift),sum_for(excess,shift),sum_for(missing,admin),sum_for(excess,admin)),
         'Thiếu SHIFT, vượt SHIFT, thiếu ADMIN, vượt ADMIN; thiếu công chỉ thống kê.',

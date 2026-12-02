@@ -29,6 +29,7 @@ def create_plan(service, payload):
         s.flush()
         for j, number in enumerate(numbers):
             rules = deepcopy(data.rules)
+            rules.pop('admin_support_permissions',None)
             # Dated exceptions are not carried to different calendar dates.
             rules.setdefault('credit_policy', {})['daily_demand'] = {}
             profile = m.RuleProfile(name=f'Kế hoạch {plan.id} tháng {number}', revision=1, rules=rules)
@@ -90,6 +91,9 @@ def confirm_plan(service, plan_id, version_ids, expected_revision):
                     r.status,r.revision='APPLIED',r.revision+1
                     s.add(m.RequestRevision(request_id=r.id,revision=r.revision,payload={'status':'APPLIED','version_id':v.id}))
         plan.baseline_frozen=True
+        from .replan import record_initial
+        s.flush()
+        record_initial(s,plan)
         plan.status='PLANNED_INCOMPLETE' if any(r.hard_pending for _,_,r in checked) else 'PLANNED'
         audit(s,'ANNUAL_V0_FROZEN',plan.id,{'versions':version_ids})
         return dict(revision=revision(s),status=plan.status,version_ids=version_ids)
@@ -118,6 +122,8 @@ def annual_statistics(service, plan_id):
             month_rows[-1]['validation_status']=v.validation_status
             month_rows[-1]['version_status']=v.status
             data,_=deserialize(require(s,m.InputSnapshot,v.snapshot_id).payload)
+            from .overtime import attach
+            data=attach(s,data)
             codes=codes_for(s,vid)
             all_codes.update(codes)
             metric_frames.append(SimpleNamespace(month_id=month.id,data=data,baseline=codes))
@@ -188,6 +194,11 @@ def annual_statistics(service, plan_id):
                         target_weekend_lower=w['lower'],target_weekend_upper=w['upper'],
                         remaining_to_target_lower=max(0,t['lower']-row['elapsed_shifts']),
                         remaining_to_target_upper=max(0,t['upper']-row['elapsed_shifts']))
-        return dict(plan=row_dict(plan),months=month_rows,employees=list(totals.values()),personal=personal,
+        from .overtime import annual_report
+        work_credit=annual_report(s,plan.year)
+        credits={e['employee_id']:e for e in work_credit['employees']}
+        for row in totals.values():
+            if row['employee_id'] in credits:row.update(credits[row['employee_id']])
+        return dict(plan=row_dict(plan),months=month_rows,employees=list(totals.values()),personal=personal,work_credit=work_credit,
                     balance_summary=summary,
                     fairness='Cân năm ưu tiên tổng ca 1/2/3, ca T7/CN kể cả lễ, nghỉ trọn theo giờ thực. Mục tiêu điều chỉnh theo ngày khả dụng và tỷ lệ công chuẩn; bảo vệ lịch thực tế và lịch đã công bố.')

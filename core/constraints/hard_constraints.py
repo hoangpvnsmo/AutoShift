@@ -1,6 +1,7 @@
 """Các ràng buộc bắt buộc, bước 2.2 (A02, A03, A04, A06)."""
 from core.data.models import MonthData
 from core.model.model_builder import ScheduleModel
+from core.data.effective_staff import employee_on
 
 
 def _int(value, label, minimum):
@@ -23,6 +24,7 @@ def add_staffing_constraints(ctx: ScheduleModel, data: MonthData) -> None:
             raise ValueError(f'Ca {s}: cấu hình số người/phụ trách không hợp lệ.')
         limits[s] = (low, high)
     for d in ctx.days:
+        leaders = [e.id for e in data.employees if employee_on(data,e,d).is_leader and employee_on(data,e,d).group=='SHIFT']
         for s in ctx.shifts:
             low, high = limits[s]
             total = sum(ctx.x[i, d, s] for i in ctx.employee_ids)
@@ -34,10 +36,18 @@ def add_staffing_constraints(ctx: ScheduleModel, data: MonthData) -> None:
 
 def add_shift_eligibility(ctx: ScheduleModel, data: MonthData) -> None:
     """A06: quyền đi từng loại ca lấy từ Employees."""
+    if not data.rules.get('staff_changes'):
+        # Preserve the established model order for ordinary monthly jobs.
+        for e in data.employees:
+            for s in ctx.shifts:
+                if s not in e.allowed_shifts:
+                    for d in ctx.days:ctx.model.add(ctx.x[e.id,d,s]==0)
+        return
     for e in data.employees:
-        for s in ctx.shifts:
-            if s not in e.allowed_shifts:
-                for d in ctx.days:
+        for d in ctx.days:
+            person=employee_on(data,e,d)
+            for s in ctx.shifts:
+                if person.group=='INACTIVE' or s not in person.allowed_shifts:
                     ctx.model.add(ctx.x[e.id, d, s] == 0)
 
 

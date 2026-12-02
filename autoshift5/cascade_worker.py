@@ -12,6 +12,7 @@ from .repository import require, codes_for, snapshot, save_version
 from .repair import RepairOptions
 from .cascade_model import CascadeFrame
 from .cascade import solve_cascade
+from core.data.overtime import enabled as overtime_enabled
 
 
 def execute_cascade(engine,job_id):
@@ -36,8 +37,14 @@ def execute_cascade(engine,job_id):
                     annual=codes_for(s,month.baseline_version_id) if month.baseline_version_id else None,
                     work_policy=snap.work_policy,fixed_data=fd,fixed_prefs=fp,
                     fixed_policy=fixed.work_policy if fixed else None,snapshot_id=sid)
+                if mode=='BALANCE' and overtime_enabled(data):
+                    f.baseline=codes_for(s,ctx.get('baseline') or vid)
+                    f.hard_baseline={(i,date.fromisoformat(d)):c for i,d,c in ctx.get('hard_baseline',[])} or None
                 if ctx.get('frontier'):frontier=f
                 else:
+                    if f.baseline:
+                        from .repository import align_reference
+                        f.baseline=align_reference(data,f.baseline,datetime.fromisoformat(opts['as_of']))
                     frames.append(f)
                     for rid in ctx['request_ids']:direct.add(require(s,m.Request,rid).employee_id)
                 if ctx.get('frontier'):
@@ -54,6 +61,8 @@ def execute_cascade(engine,job_id):
                 for raw in (current,fixed):raw.pop('previous',None)
                 if current!=fixed or f.work_policy!=f.fixed_policy:
                     minimum_size=max(minimum_size,index+1)
+            from .repair_balance_context import hydrate
+            work_context=hydrate(s,opts.get('repair_balance_context'),[f.data for f in frames])
         def cancelled():
             with sessions() as s:
                 j=s.get(m.SolverRun,job_id)
@@ -81,7 +90,7 @@ def execute_cascade(engine,job_id):
                 count=len(result.entries);right=frames[count] if count<len(frames) else frontier
                 flat={k:c for e in result.entries for k,c in e['codes'].items()}
                 entries,boundaries,metrics,report=refine_repair(frames[:count],right,flat,options,
-                    context=opts.get('repair_balance_context'),extra=opts.get('repair_balance_extra',2),
+                    context=work_context,extra=opts.get('repair_balance_extra',2),
                     deadline=min(started+options.budget,perf_counter()+options.budget*.35),emit=emit,cancelled=cancelled,direct_ids=direct)
                 result.entries,result.boundaries,result.metrics=entries,boundaries,metrics
                 result.proof=balanced_proof(result.proof,report)
@@ -100,7 +109,7 @@ def execute_cascade(engine,job_id):
             for index,e in enumerate(result.entries):
                 f=e['frame'];original=require(s,m.InputSnapshot,f.snapshot_id)
                 context={**original.payload['_context'],'cascade_job_id':job_id}
-                snap=snapshot(s,f.month_id,data=e['data'],prefs=f.prefs,context=context)
+                snap=snapshot(s,f.month_id,data=e['data'],prefs=f.prefs,context=context,work_policy=f.work_policy)
                 v=save_version(s,f.month_id,snap,e['codes'],e['report'].to_dict(),source=mode if index==0 or mode=='BALANCE' else 'REPAIR_CASCADE',
                     parent=f.version_id,proof={**result.proof,'cascade_job_id':job_id},scores=e['quality'],repair=e['metrics'])
                 changes=changed_cells(f.baseline,e['codes']) if f.baseline else []
