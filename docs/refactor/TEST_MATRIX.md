@@ -109,6 +109,7 @@ Danh mục tự động đầy đủ nằm ở [RULES_AND_OBJECTIVES](../RULES_A
 | Full backend sạch | Source cuối, checkout/venv mới, toàn bộ Solver/Validator/backend | PASS: 579/579, 0 fail/error/skip; `clean-backend-complete.txt` |
 | Clean browser | Source checkout sạch + venv mới + npm dependencies mới, server/browser business thật, SQLite integrity | PASS: `qa-clean-checkout/results.json`, 9 bước |
 | Clean release QA | Chạy lại cả 5 browser flows cùng frontend/architecture/schema/integrity trên checkout sạch; truyền đường dẫn Playwright/Chromium rõ ràng | PASS: `qa-clean-release/results.json`, 21 PASS / 0 FAIL / 0 BLOCKED |
+| Nâng bản đang dùng | Backup, migration 0008→0009, mọi dòng cũ/con trỏ/profile không đổi, revision 94 và overtime bật giữ nguyên; API + browser 1.302 cells | PASS: `live-migration.json`, `live-after.json`, `live-integrity.json`, `live-browser.json` |
 
 ## Những điều chỉnh fixture đã công khai
 

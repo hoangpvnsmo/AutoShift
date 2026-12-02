@@ -135,6 +135,15 @@ Chỉ cập nhật workspace chính sau khi kiểm tra không có Solver đang c
 
 <!-- DEPLOYMENT_RESULT -->
 
+Đã áp dụng trên workspace chính `C:\AutoShift_4_8_clean`, khởi động lại tại `http://127.0.0.1:8765`. Trước dừng đã xác minh không có job hoạt động và chỉ dừng cây tiến trình do launcher sở hữu. Build frontend hoàn tất trước khởi động backend.
+
+- DB thật nâng **0008 → 0009**, online backup: `artifacts/backups/before_migrate_dcec1e4b349f4282b3dff9ed735634c8.db`.
+- So sánh **37 bảng cũ ngoài Alembic**, toàn bộ dòng/cột không dẫn xuất khớp; không bảng mới, chỉ bỏ `business_schedules.v0_id`. Sau startup tiếp tục đối chiếu mọi digest/count/con trỏ: không thay đổi.
+- Revision **94** giữ nguyên. Thêm giờ vẫn **enabled=true**, 480 phút/công, ca 1/2/3 là 45/30/30 phút; mọi RuleProfile, gồm công tắc B_WORK_TIME, giữ nguyên dữ liệu.
+- Integrity `ok`, 0 lỗi FK, snapshot/grid/JSON refs hợp lệ; source guard PASS. Một file có CRLF từ checkout Windows cũ đã được chuẩn hóa LF sau khi chứng minh khớp chính xác Git blob/manifest, không sửa nội dung hay sửa manifest để bỏ qua guard. Checkout sạch đã khớp ngay.
+- Smoke API và Chromium bản thật PASS: hiển thị 1.302 cells, 0 page errors, 0 response lỗi. Không chạy lại lịch 2027, không sửa V0/V1/V2. Hai báo cáo Word ngoài Git của người dùng còn nguyên.
+- Bằng chứng bàn giao được chép vào `artifacts/refactor/final/`; DB backup/lịch sử không đưa lên Git. Nhánh nhận mã: `feature/business-v0-v1-v2`. Cần tải lại trang đang mở để dùng bundle mới.
+
 ## Tài liệu và source thay đổi
 
 [README](../../README.md), [ARCHITECTURE](../ARCHITECTURE.md), [DATABASE](../DATABASE.md), [BUSINESS_WORKFLOW](../BUSINESS_WORKFLOW.md), [RULES_AND_OBJECTIVES](../RULES_AND_OBJECTIVES.md), [AUDIT](AUDIT.md), [BASELINE](BASELINE.md), [REFACTOR_PLAN](REFACTOR_PLAN.md), [MODULE_INVENTORY](MODULE_INVENTORY.md) và [TEST_MATRIX](TEST_MATRIX.md) là bộ bàn giao hiện hành. Git giữ các commit theo nhóm logic; `git diff --name-status fe83cce` cho danh sách file đầy đủ.
