@@ -21,7 +21,8 @@ from validator.excel_schedule import read_schedule
 from autoshift5 import models as m
 from autoshift5.db import make_engine, initialize, ROOT, backup, revision, bump
 from autoshift5.domain import serialize, deserialize, changed_cells, history_gaps, LOCAL_TZ, Conflict, Unsupported
-from autoshift5.repository import load_month, snapshot, save_version, codes_for
+from autoshift5.repository import load_month, snapshot, codes_for
+from autoshift5.version_service import save_version
 from autoshift5.importer import import_legacy
 from autoshift5.repair import RepairOptions, repair_schedule
 from autoshift5.validation import validate_repair, validate_month, boundary_report, repair_metrics

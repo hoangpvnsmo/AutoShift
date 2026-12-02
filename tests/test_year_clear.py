@@ -14,7 +14,8 @@ from autoshift5.db import revision
 from autoshift5.domain import Conflict,LOCAL_TZ
 from autoshift5.schemas import YearClearInput,JobInput
 from autoshift5.year_clear import preview_clear,clear_year
-from autoshift5.repository import snapshot,save_version
+from autoshift5.repository import snapshot
+from autoshift5.version_service import save_version
 from autoshift5.validation import validate_month,boundary_report
 from autoshift5.worker import execute
 from autoshift5.annual import confirm_plan

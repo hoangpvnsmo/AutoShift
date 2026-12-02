@@ -22,7 +22,7 @@ def selected_version(s,row,kind,published=False):
 
 def publish(service,month_id,payload):
     from .business import lifecycle,frame,check_grid
-    from .services import row_dict
+    from .serialization import row_dict
     with service.sessions.begin() as s:
         # Publishing is metadata only; do not invalidate a still-current draft
         # by incrementing its input revision just for making it visible.

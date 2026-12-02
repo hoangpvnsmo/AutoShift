@@ -82,3 +82,13 @@ def changed_cells(before: dict, after: dict, *, allow_roster_change=False) -> li
         raise ValueError('Hai phiên bản không cùng nhân sự/ngày.')
     return [dict(employee_id=i, day=str(d), before=before.get((i,d)), after=after.get((i,d)))
             for i,d in sorted(set(before)|set(after)) if before.get((i,d))!=after.get((i,d))]
+
+
+class Cancelled(Exception):
+    pass
+
+
+class NoSolution(Exception):
+    def __init__(self,status,message):
+        super().__init__(message)
+        self.status=status

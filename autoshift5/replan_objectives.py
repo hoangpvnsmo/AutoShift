@@ -15,6 +15,9 @@ from .cascade_model import previous_with
 from validator.quality import validate_quality,score_vector
 from core.engine.engine_config import STAGES
 from core.data.overtime import ConvertedBalance
+from datetime import date
+from . import models as m
+from .schedule_sources import require
 
 METRICS=('total_shifts','work','shift_1','shift_2','shift_3','weekend','holiday')
 
@@ -152,3 +155,12 @@ class ReplanObjective:
             overtime=over,admin=admin,score=self.score(flat),
             converted_minutes=self.converted.counts(flat) if self.converted.enabled else {},
             minutes_per_credit=self.converted.policy['minutes_per_credit'])
+
+
+def objective_for(s,job,ledger,frames,original):
+    fair={}
+    for sid in job.snapshots:
+        snap=require(s,m.InputSnapshot,sid)
+        fair.update({(i,date.fromisoformat(d)):c for i,d,c in snap.payload['_context'].get('fair_prefix',[])})
+    return ReplanObjective(ledger,frames,original,date.fromisoformat(job.options['effective_date']),
+        [c['employee_id'] for c in job.options['changes']],fair)

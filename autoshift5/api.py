@@ -15,7 +15,8 @@ from . import models as m
 from . import schemas as dto
 from .db import make_engine, initialize, DEFAULT_DB, ROOT, revision, bump, audit
 from .domain import Conflict, Unsupported, canonical, deserialize, now
-from .services import Service, row_dict
+from .services import Service
+from .serialization import row_dict
 from .repository import require, load_month, codes_for, validation_for
 from .importer import import_legacy
 from .jobs import JobManager
@@ -221,7 +222,7 @@ def create_app(db_path=None, *, start_workers=True):
             else:
                 try: boundaries=service._check_neighbors(s,data,codes)
                 except Conflict as exc: boundaries=[{'verdict':'ERROR','message':str(exc)}]
-            return {**report.to_dict(),'history_gaps':len(__import__('autoshift5.domain',fromlist=['history_gaps']).history_gaps(data)),
+            return {**report.to_dict(),'history_gaps':len(history_gaps(data)),
                     'boundaries':boundaries,'proof':v.proof,'scope':'SNAPSHOT'}
 
     @app.get('/api/versions/{version_id}/snapshot')

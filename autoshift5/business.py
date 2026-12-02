@@ -17,10 +17,6 @@ from .schedule_sources import hard_history_days,boundary_history,operational_cod
 SHIFT = ('1', '2', '3')
 
 
-
-
-
-
 def lifecycle(s, month_id):
     month = require(s, m.PlanningMonth, month_id)
     row = s.get(m.BusinessSchedule, month_id)
@@ -31,16 +27,10 @@ def lifecycle(s, month_id):
     return row
 
 
-
-
-
-
 def approved_guard(s, month_id):
     row = s.get(m.BusinessSchedule, month_id)
     if row and row.approved_at:
         raise Conflict('V1 đã chốt. Dùng Lập V1 / REPAIR trên lịch để xác nhận mở lại trước khi lập lại.')
-
-
 
 
 def rejection_message(result):
@@ -160,7 +150,7 @@ def approve(service, month_id, payload):
         data,prefs,codes,snap = frame(s,row,'V1')
         result = validate_proposal(s,row,codes)
         if not result['valid']: raise Conflict('Không phê duyệt: '+rejection_message(result))
-        from .reopening import current
+        from .schedule_sources import current_recovery as current
         recovery = current(s,month_id)
         if recovery:
             s.execute(delete(m.OperationalAssignment).where(m.OperationalAssignment.month_id==month_id))
@@ -228,10 +218,6 @@ def swap(service, month_id, payload, commit=False):
                 lifecycle(s,nxt.id).boundary_dirty=True
             audit(s,'SWAP_V2',month_id,dict(swap_id=sid,changes=changes,direct_edit=payload.direct_edit))
         return dict(revision=revision(s),operational_revision=row.revision,validation=result,committed=commit)
-
-
-
-
 
 
 def metrics(data,codes,context=None):

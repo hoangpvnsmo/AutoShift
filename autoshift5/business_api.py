@@ -8,7 +8,7 @@ from sqlalchemy import select, update
 from . import business as b, models as m
 from .db import bump, revision, audit
 from .repository import require
-from .services import row_dict
+from .serialization import row_dict
 from .schemas import CellEdit,Revision
 from .domain import Conflict, deserialize
 
@@ -61,7 +61,7 @@ def register(app: FastAPI, service):
         with service.sessions.begin() as s:
             row=b.read_lifecycle(s,month_id)
             state={**row_dict(row),'v0_id':row.v0_id}
-            from .reopening import current
+            from .schedule_sources import current_recovery as current
             recovery=current(s,month_id)
             state['reopened']=bool(recovery)
             state['recovery_history']=[{k:v for k,v in row_dict(r).items() if k!='operational_snapshot'} for r in s.scalars(select(m.V1Reopen).where(m.V1Reopen.month_id==month_id).order_by(m.V1Reopen.created_at.desc()))]

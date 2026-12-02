@@ -5,7 +5,8 @@ from tests.test_admin_support import admin_fixture
 from tests.test_v50 import seed_month
 from autoshift5.db import make_engine,initialize
 from autoshift5.services import Service
-from autoshift5.repository import snapshot,save_version
+from autoshift5.repository import snapshot
+from autoshift5.version_service import save_version
 from autoshift5.validation import validate_month
 from autoshift5.business import approve
 from autoshift5.business_api import Approval

@@ -19,20 +19,12 @@ from validator.quality import score_vector
 from . import models as m
 from .db import make_engine, ROOT, revision, audit
 from .domain import deserialize, serialize, numeric, now, history_length, history_gaps, Conflict, BoundaryConflict
-from .repository import require, codes_for, save_version, snapshot, application_sources
+from .repository import require, codes_for, snapshot, application_sources
+from .version_service import save_version
 from .repair import repair_schedule, RepairOptions
 from .validation import boundary_report, validate_month
 from .services import Service
-
-
-class Cancelled(Exception):
-    pass
-
-
-class NoSolution(Exception):
-    def __init__(self,status,message):
-        super().__init__(message)
-        self.status=status
+from .domain import Cancelled,NoSolution
 
 
 def execute(engine, job_id):

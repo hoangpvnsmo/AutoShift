@@ -20,7 +20,8 @@ from autoshift5.year_balance import ExchangeSearch,balance_year
 from autoshift5.year_balance_cp import add_terms,refine_windows
 from autoshift5.repair import RepairOptions
 from autoshift5.validation import validate_month
-from autoshift5.repository import codes_for,snapshot,save_version,load_month
+from autoshift5.repository import codes_for, snapshot, load_month
+from autoshift5.version_service import save_version
 from autoshift5.worker import execute
 from autoshift5.annual import annual_statistics
 from autoshift5.api import create_app

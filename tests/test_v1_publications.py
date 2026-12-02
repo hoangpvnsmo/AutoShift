@@ -3,7 +3,8 @@ from sqlalchemy import select,func
 from tests.test_v50 import DBCase,ASOF
 from autoshift5 import models as m,business as b
 from autoshift5.publications import publish,latest
-from autoshift5.repository import snapshot,save_version,codes_for
+from autoshift5.repository import snapshot, codes_for
+from autoshift5.version_service import save_version
 from autoshift5.validation import validate_month
 from autoshift5.business_api import Approval
 from autoshift5.schemas import Revision,RequestBatch,JobInput

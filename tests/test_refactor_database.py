@@ -9,7 +9,8 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from tests.test_v50 import DBCase,fixture,seed_month
 from autoshift5 import models as m,business as b
-from autoshift5.repository import snapshot,save_version,codes_for
+from autoshift5.repository import snapshot, codes_for
+from autoshift5.version_service import save_version
 from autoshift5.validation import validate_month
 from autoshift5.business_api import Approval
 from autoshift5.api import create_app

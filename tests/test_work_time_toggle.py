@@ -5,7 +5,8 @@ from core.data.models import Request
 from validator.working_time import validate_working_time
 from validator.result import Status
 from autoshift5 import models as m,business as b
-from autoshift5.repository import snapshot,save_version,codes_for,load_month,require
+from autoshift5.repository import snapshot, codes_for, load_month, require
+from autoshift5.version_service import save_version
 from autoshift5.validation import validate_month
 from autoshift5.validation_policy import set_work_time_enabled
 from autoshift5.schemas import RequestBatch

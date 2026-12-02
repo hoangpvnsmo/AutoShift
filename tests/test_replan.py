@@ -8,7 +8,8 @@ from autoshift5.replan_worker import objective_for,inspect
 from autoshift5.worker import execute
 from autoshift5.schemas import Revision
 from autoshift5.db import revision,bump
-from autoshift5.repository import codes_for,snapshot,save_version,load_month
+from autoshift5.repository import codes_for, snapshot, load_month
+from autoshift5.version_service import save_version
 from autoshift5.validation import validate_month
 from autoshift5.business_api import Approval,Swap
 from autoshift5.domain import Conflict

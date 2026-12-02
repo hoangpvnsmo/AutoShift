@@ -8,7 +8,7 @@ from core.data.calendar_utils import month_days
 from . import models as m,replan as r
 from .domain import Conflict,changed_cells,deserialize
 from .repository import require,codes_for
-from .services import row_dict
+from .serialization import row_dict
 from .schemas import Revision
 from .business import check_grid
 from core.data.effective_staff import employee_on
@@ -45,7 +45,7 @@ def register(app,service,manager):
 
     @app.get('/api/annual-plans/{plan_id}/replan/{job_id}')
     def review(plan_id:int,job_id:str):
-        from .replan_worker import objective_for
+        from .replan_objectives import objective_for
         with service.sessions() as s:
             job=require(s,m.SolverRun,job_id)
             if job.annual_plan_id!=plan_id or job.mode!='REPLAN':raise ValueError('Sai job REPLAN.')

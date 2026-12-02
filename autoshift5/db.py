@@ -47,8 +47,6 @@ def initialize(engine):
                 s.add(ShiftType(code=c, name=name))
 
 
-
-
 def revision(s) -> int:
     return s.get(State, 1).revision
 

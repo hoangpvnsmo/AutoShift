@@ -8,7 +8,8 @@ from sqlalchemy.orm import sessionmaker
 from . import models as m
 from .db import revision, audit
 from .domain import now, deserialize, serialize, Conflict, changed_cells
-from .repository import require, codes_for, snapshot, save_version
+from .repository import require, codes_for, snapshot
+from .version_service import save_version
 from .repair import RepairOptions
 from .cascade_model import CascadeFrame
 from .cascade import solve_cascade
@@ -16,7 +17,7 @@ from core.data.overtime import enabled as overtime_enabled
 
 
 def execute_cascade(engine,job_id):
-    from .worker import Cancelled, NoSolution
+    from .domain import Cancelled, NoSolution
     started=perf_counter();sessions=sessionmaker(engine,expire_on_commit=False)
     try:
         with sessions.begin() as s:
@@ -48,7 +49,7 @@ def execute_cascade(engine,job_id):
                     frames.append(f)
                     for rid in ctx['request_ids']:direct.add(require(s,m.Request,rid).employee_id)
                 if ctx.get('frontier'):
-                    from .business import boundary_codes
+                    from .schedule_sources import boundary_codes
                     f.baseline,_=boundary_codes(s,month)
             selected=[require(s,m.Request,rid) for rid in opts.get('request_ids',[])]
             requested_months={(r.day.year,r.day.month) for r in selected}

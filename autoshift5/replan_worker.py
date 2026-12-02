@@ -1,5 +1,6 @@
 """Durable REPLAN job using the existing warm-started CASCADE solver."""
 from datetime import date,datetime
+from core.data.calendar_utils import month_days
 from time import perf_counter
 from sqlalchemy import update
 from sqlalchemy.orm import sessionmaker
@@ -7,34 +8,13 @@ from . import models as m
 from .db import revision
 from .domain import Conflict,now
 from .repository import require
-from .replan import frames_for,manifest
-from .replan_objectives import ReplanObjective
+from .replan import frames_for,manifest,options_for,inspect
+from .replan_objectives import ReplanObjective,objective_for
 from .repair import RepairOptions
 from .repair import repair_schedule
 from .cascade_model import previous_with
 from dataclasses import replace
 from .cascade import solve_cascade,inspect_candidate
-
-
-def options_for(raw):
-    return RepairOptions(as_of=datetime.fromisoformat(raw['as_of']),budget=raw['budget'],
-        allowed_from=date.fromisoformat(raw['effective_date']),mode='OPTIMAL')
-
-
-def inspect(frames,frontier,codes,raw):
-    entries,boundaries,_=inspect_candidate(frames,frontier,codes,options_for(raw))
-    if any(e['report'].hard_pending for e in entries) or any(b['hard_pending'] for b in boundaries):
-        raise ValueError('REPLAN chưa kiểm tra đủ hard rules; bổ sung lịch sử/chính sách trước khi áp dụng.')
-    return entries,boundaries
-
-
-def objective_for(s,job,ledger,frames,original):
-    fair={}
-    for sid in job.snapshots:
-        snap=require(s,m.InputSnapshot,sid)
-        fair.update({(i,date.fromisoformat(d)):c for i,d,c in snap.payload['_context'].get('fair_prefix',[])})
-    return ReplanObjective(ledger,frames,original,date.fromisoformat(job.options['effective_date']),
-        [c['employee_id'] for c in job.options['changes']],fair)
 
 
 def execute_replan(engine,job_id):
@@ -74,7 +54,7 @@ def execute_replan(engine,job_id):
             try:
                 result=repair_schedule(data,f.baseline,options=replace(options_for(raw),budget=max(.05,remaining/(len(frames)-j)),
                     disabled_layers=tuple('R'+str(k) for k in range(2,9))),locks=f.locks,
-                    direct_cells={(c['employee_id'],d) for c in raw['changes'] for d in __import__('core.data.calendar_utils',fromlist=['month_days']).month_days(data.year,data.month) if d>=date.fromisoformat(raw['effective_date'])},
+                    direct_cells={(c['employee_id'],d) for c in raw['changes'] for d in month_days(data.year,data.month) if d>=date.fromisoformat(raw['effective_date'])},
                     prefs=f.prefs,work_policy=f.work_policy,cancelled=cancelled,emit=emit)
             except ValueError as exc:
                 emit('Warm REPAIR bỏ qua:',str(exc));break

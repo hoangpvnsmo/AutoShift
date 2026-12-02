@@ -12,7 +12,7 @@ from . import models as m
 from .schemas import Revision
 from .db import bump,revision,audit
 from .repository import require
-from .services import row_dict
+from .serialization import row_dict
 from .domain import now,Conflict,deserialize
 
 
@@ -34,26 +34,6 @@ class Transition(Revision):
     entry_revision:int
     status:Literal['CONFIRMED','CANCELLED','DRAFT']
     actor:str=Field(default='Nội bộ (chưa xác thực)',min_length=1,max_length=200)
-
-
-def current_policy(s):
-    # Existing workers can finish safely while an additive upgrade is prepared.
-    if not s.connection().exec_driver_sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='overtime_policy'").scalar():return deepcopy(DEFAULT_POLICY)
-    row=s.get(m.OvertimePolicy,1)
-    return deepcopy(row.payload if row else DEFAULT_POLICY)
-
-
-def captured_entries(s,year):
-    rows=s.scalars(select(m.OvertimeEntry).where(m.OvertimeEntry.status=='CONFIRMED',m.OvertimeEntry.day.between(date(year,1,1),date(year,12,31))).order_by(m.OvertimeEntry.id))
-    return [dict(id=r.id,employee_id=r.employee_id,day=str(r.day),minutes=r.minutes,revision=r.revision) for r in rows]
-
-
-def attach(s,data):
-    p=current_policy(s)
-    if not p['enabled']:
-        return replace(data,rules={k:v for k,v in data.rules.items() if k!='overtime'}) if 'overtime' in data.rules else data
-    rules={**data.rules,'overtime':dict(policy=p,entries=captured_entries(s,data.year) if p['enabled'] else [])}
-    return replace(data,rules=rules)
 
 
 def save_policy(service,payload):
@@ -151,3 +131,5 @@ def annual_report(s,year):
             remaining_credit=item['remaining_minutes']/D,extra_credit=(item['shift_extra_minutes']+item['outside_extra_minutes'])/D,
             target_converted_credit=target/fair_unit,deviation_credit=(fair.get(i,0)-target)/fair_unit,fairness_converted_credit=fair.get(i,0)/fair_unit)
     return dict(year=year,policy=p,employees=list(totals.values()),sources=sources,source='V1 đã duyệt + V0 hiện hành; không dùng V2. Nhiệm vụ xác nhận đếm một lần.')
+
+from .input_data import current_overtime_policy as current_policy,captured_overtime_entries as captured_entries,attach_overtime as attach

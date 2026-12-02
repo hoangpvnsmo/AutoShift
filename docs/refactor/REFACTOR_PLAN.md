@@ -27,3 +27,9 @@ Thực hiện trong worktree riêng từ `fe83cce`; ứng dụng và CSDL thật
 Migration 0009 bỏ duy nhất cột dẫn xuất `business_schedules.v0_id` sau khi xác nhận bằng con trỏ baseline của tháng. Thuộc tính/API `v0_id` vẫn có, đọc trực tiếp từ tháng; không còn bộ ghi riêng. Các FK theo tháng và ngoại lệ ADMIN mâu thuẫn được kiểm tra thêm ở SQLite. DDL các migration cũ được đóng băng để không phụ thuộc ORM mới. Migration dùng transaction DDL, tạm tắt FK trên riêng connection bảo trì khi rebuild và kiểm tra lại trước commit.
 
 Đã chạy: 6/6 test dữ liệu/migration mới, 52/52 regression vòng đời/đổi ca/công bố/mở lại/REPLAN/Clear/clean-release. Nâng bản sao CSDL có dữ liệu: 37 bảng cũ giữ nguyên mọi dòng/cột không dẫn xuất, integrity OK và không lỗi FK. Chưa áp dụng vào CSDL thật ở giai đoạn này.
+
+## Giai đoạn 2 đã kiểm chứng
+
+`input_data` chỉ tổng hợp nguồn đọc; `repository` lưu snapshot; `version_service` điều phối tạo phiên bản/lifecycle; `serialization` dùng chung cho API; `schedule_sources` chọn nguồn lịch; `provenance` tránh hash lại khi dấu vết file không đổi. Worker không còn phải import ngược worker entrypoint chỉ để dùng exception; validation REPLAN dùng chung không phụ thuộc worker.
+
+Đồ thị import, kể cả import trong hàm/dynamic import: từ 3 SCC về 0. Đã chạy 47/47 regression dữ liệu, ADMIN, thêm giờ và REPLAN, cùng 2/2 test kiến trúc/cache invalidation. Các test cũ chỉ đổi đường import khi hàm chuyển đúng tầng; không nới assertion hoặc đổi kỳ vọng nghiệp vụ.

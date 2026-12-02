@@ -11,7 +11,7 @@ from .schemas import Revision
 from .db import bump,revision,audit
 from .repository import require,codes_for
 from .domain import deserialize,now,LOCAL_TZ
-from .services import row_dict
+from .serialization import row_dict
 
 
 KEY='admin_support_permissions'
@@ -25,28 +25,6 @@ class ExceptionInput(DefaultInput):
     employee_id:int
     valid_from:date
     valid_until:date
-
-
-def available(s):
-    # Workers launched before the additive migration keep the established rules.
-    return bool(s.connection().exec_driver_sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='admin_support_defaults'").scalar())
-
-
-def configured(s):
-    return available(s) and bool(s.scalar(select(m.AdminSupportDefault.employee_id).limit(1))
-        or s.scalar(select(m.AdminSupportException.id).limit(1)))
-
-
-def attach(s,data):
-    if not available(s):return data
-    ids=[e.id for e in data.employees];days=month_days(data.year,data.month)
-    defaults={str(r.employee_id):r.allowed for r in s.scalars(select(m.AdminSupportDefault).where(m.AdminSupportDefault.employee_id.in_(ids)))}
-    exceptions=[dict(id=r.id,employee_id=r.employee_id,**{'from':str(r.valid_from),'until':str(r.valid_until)},allowed=r.allowed)
-        for r in s.scalars(select(m.AdminSupportException).where(m.AdminSupportException.employee_id.in_(ids),
-            m.AdminSupportException.valid_from<=days[-1],m.AdminSupportException.valid_until>=days[0]).order_by(m.AdminSupportException.id))]
-    rules={k:v for k,v in data.rules.items() if k!=KEY}
-    if defaults or exceptions:rules[KEY]=dict(defaults=defaults,exceptions=exceptions)
-    return replace(data,rules=rules) if rules!=data.rules else data
 
 
 def view(s,day=None):
@@ -75,7 +53,7 @@ def conflicts(s,employee_id=None):
             version=require(s,m.ScheduleVersion,vid);snap=require(s,m.InputSnapshot,version.snapshot_id)
             data,_=deserialize(snap.payload);data=attach(s,data);people={e.id:e for e in data.employees}
             if kind=='V2':
-                from .business import operational_codes
+                from .schedule_sources import operational_codes
                 cells=operational_codes(s,month.id) or codes_for(s,vid)
             else:cells=codes_for(s,vid)
             for (i,d),code in cells.items():
@@ -153,3 +131,5 @@ def register(app,service):
 
     @app.delete('/api/admin-support/exceptions/{exception_id}')
     def remove(exception_id:int,payload:Revision):return remove_exception(service,exception_id,payload)
+
+from .input_data import admin_support_available as available,admin_support_configured as configured,attach_admin_support as attach

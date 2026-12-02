@@ -10,26 +10,12 @@ from core.validation.credit_checks import demand_requirements
 from . import models as m
 from .domain import Conflict, BoundaryConflict, Unsupported, deserialize, history_gaps, now, CODES, LOCAL_TZ
 from .db import bump, revision, audit
-from .repository import require, load_month, codes_for, snapshot, save_version, validation_for
+from .repository import require, load_month, codes_for, snapshot, validation_for
+from .version_service import save_version
 from .validation import validate_month, boundary_report, frozen_cell
 
 
-def row_dict(row):
-    result={c.name: getattr(row, c.name) for c in row.__table__.columns}
-    for key,value in result.items():
-        if isinstance(value,datetime):
-            result[key]=(value if value.tzinfo else value.replace(tzinfo=timezone.utc)).astimezone(LOCAL_TZ)
-    return result
-
-
-def job_dict(job):
-    data=row_dict(job)
-    # Older workers classified every Conflict as STALE. Correct the displayed
-    # classification without rewriting historical job or schedule records.
-    if data['status']=='STALE' and (data.get('error') or '').startswith('Lịch mới gây lỗi biên tháng '):
-        data['status']='BOUNDARY_CONFLICT'
-        data['stage']='Không lưu: lịch mới xung đột với lịch tháng liền kề.'
-    return data
+from .serialization import row_dict,job_dict
 
 
 class Service:
@@ -293,7 +279,7 @@ class Service:
             v = require(s, m.ScheduleVersion, other.current_version_id)
             snap = require(s, m.InputSnapshot, v.snapshot_id)
             od, op = deserialize(snap.payload)
-            from .business import boundary_codes
+            from .schedule_sources import boundary_codes
             oc,_ = boundary_codes(s, other)
             r = boundary_report(od, oc, data, codes, prefs=(), work_policy=None) if side=='left' else boundary_report(data, codes, od, oc, prefs=op, work_policy=snap.work_policy)
             if r['errors']:

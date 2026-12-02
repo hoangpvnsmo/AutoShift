@@ -5,7 +5,8 @@ from tests.test_v50 import DBCase, fixture, seed_month
 from autoshift5 import models as m, business as b
 from autoshift5.business_api import Approval, Swap
 from autoshift5.db import revision
-from autoshift5.repository import snapshot, save_version, codes_for, load_month
+from autoshift5.repository import snapshot, codes_for, load_month
+from autoshift5.version_service import save_version
 from autoshift5.validation import validate_month
 from autoshift5.domain import Conflict
 

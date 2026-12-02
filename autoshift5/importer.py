@@ -16,7 +16,8 @@ from validator.quality import validate_quality, score_vector
 from . import models as m
 from .domain import serialize, history_gaps, canonical, Conflict
 from .db import bump, audit
-from .repository import load_month, snapshot, save_version
+from .repository import load_month, snapshot
+from .version_service import save_version
 
 HEADERS = {'Employees': ['id', 'name', 'group', 'is_leader', 'shift_1', 'shift_2', 'shift_3', 'target_credit'],
            'Month': ['year', 'month'], 'Holidays': ['date', 'note'], 'Requests': ['id', 'date', 'code', 'note'],

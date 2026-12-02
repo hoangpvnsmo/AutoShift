@@ -19,18 +19,15 @@ def require(s: Session, model, key):
     return obj
 
 
-
 def codes_for(s: Session, version_id: str) -> dict:
     require(s, m.ScheduleVersion, version_id)
     return {(a.employee_id, a.day): a.code for a in s.scalars(select(m.Assignment).where(m.Assignment.version_id == version_id))}
-
 
 
 def hard_history_days(data):
     """Five days under current hard rules; the E05 quality window may need six."""
     from core.validation.transition_checks import transition_config
     return max(data.rules['max_consecutive_night_shifts'],data.rules['max_consecutive_shift_days'],transition_config(data).lookback)
-
 
 
 def boundary_history(s, month, data):
@@ -44,10 +41,8 @@ def boundary_history(s, month, data):
     return codes
 
 
-
 def operational_codes(s, month_id):
     return {(a.employee_id, a.day): a.code for a in s.scalars(select(m.OperationalAssignment).where(m.OperationalAssignment.month_id == month_id))}
-
 
 
 def boundary_codes(s, month):
@@ -61,7 +56,6 @@ def boundary_codes(s, month):
     if month.current_version_id:
         return codes_for(s, month.current_version_id), 'LEGACY_OR_PLAN'
     return {}, 'MISSING'
-
 
 
 def repair_reference(s, month):
@@ -78,7 +72,6 @@ def repair_reference(s, month):
     return (row.v0_id if row else None) or month.baseline_version_id or month.current_version_id,'V0'
 
 
-
 def ledger_versions(s, year, active_month):
     """Approved prior V1 + future V0. Missing approvals are never guessed."""
     for month in s.scalars(select(m.PlanningMonth).where(m.PlanningMonth.year==year).order_by(m.PlanningMonth.month)):
@@ -88,7 +81,6 @@ def ledger_versions(s, year, active_month):
         else:
             vid=(row.v0_id if row else None) or month.baseline_version_id
         if vid: yield month,vid
-
 
 
 def metric_context(s,year,kind):
@@ -102,3 +94,8 @@ def metric_context(s,year,kind):
         if kind=='FORECAST' and row and row.approved_at:vid=row.v1_id
         if vid:known.update(codes_for(s,vid))
     return known
+
+
+def current_recovery(s, month_id):
+    return s.scalar(select(m.V1Reopen).where(m.V1Reopen.month_id == month_id,
+        m.V1Reopen.finalized_at.is_(None)))

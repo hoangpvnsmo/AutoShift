@@ -13,7 +13,7 @@ from core.data.overtime import enabled as overtime_enabled
 
 
 def enqueue_cascade(service,payload):
-    from .services import row_dict
+    from .serialization import row_dict
     if payload.mode not in ('FRESH','REPAIR'):raise ValueError('Sửa liên kết dùng FRESH hoặc REPAIR.')
     with service.sessions.begin() as s:
         s.execute(update(m.State).where(m.State.id==1).values(revision=m.State.revision))
@@ -112,11 +112,11 @@ def confirm_cascade(service,job_id,payload):
                 raise Conflict('Chưa đủ giờ phi ca/lịch sử để công bố hoặc chốt toàn gói.')
             if entries:
                 last=entries[-1]
-                from .business import boundary_codes
+                from .schedule_sources import boundary_codes
                 hard_codes=boundary_codes(s,month)[0] if frozen else codes
                 if not(frozen and last.get('frozen')) and boundary_report(last['data'],last.get('hard_codes',last['codes']),data,hard_codes,prefs=prefs,work_policy=work_policy)['errors']:
                     raise Conflict('Biên trong gói không hợp lệ.')
-            from .business import boundary_codes
+            from .schedule_sources import boundary_codes
             hard_codes=boundary_codes(s,month)[0] if frozen else codes
             entries.append(dict(v=v,month=month,snap=snap,data=data,codes=codes,status=status,hard_codes=hard_codes,frozen=frozen));flat.update(hard_codes)
         last=entries[-1];days=month_days(last['data'].year,last['data'].month)
@@ -125,7 +125,7 @@ def confirm_cascade(service,job_id,payload):
         if neighbor and neighbor.current_version_id:
             v=require(s,m.ScheduleVersion,neighbor.current_version_id);snap=require(s,m.InputSnapshot,v.snapshot_id)
             data,prefs=deserialize(snap.payload)
-            from .business import boundary_codes
+            from .schedule_sources import boundary_codes
             right_codes,_=boundary_codes(s,neighbor)
             if boundary_report(last['data'],last.get('hard_codes',last['codes']),data,right_codes if job.mode=='BALANCE' and overtime_enabled(last['data']) else codes_for(s,v.id),prefs=prefs,work_policy=snap.work_policy)['errors']:
                 raise Conflict('Gói mâu thuẫn với tháng tiếp theo đang giữ nguyên.')

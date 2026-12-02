@@ -2,12 +2,13 @@
 from copy import deepcopy
 from dataclasses import replace
 from datetime import date, timedelta
-from sqlalchemy import select, delete
+from sqlalchemy import select, delete, func
+from core.validation.transition_checks import transition_config
 from . import models as m
 from .domain import Conflict, deserialize, history_length, now
 from .db import bump, revision, audit
 from .repository import require, load_month, codes_for
-from .services import row_dict
+from .serialization import row_dict
 from .validation import validate_month, boundary_report, short_events
 from core.data.calendar_utils import month_days, standard_credit
 from core.validation.credit_checks import demand_requirements
@@ -114,7 +115,7 @@ def annual_statistics(service, plan_id):
         stamp=now()
         for month in months:
             vid=month.current_version_id
-            month_rows.append({**row_dict(month),'pending_requests':s.scalar(select(__import__('sqlalchemy').func.count()).select_from(m.Request).where(m.Request.day.between(date(month.year,month.month,1),month_days(month.year,month.month)[-1]),m.Request.status=='APPROVED'))})
+            month_rows.append({**row_dict(month),'pending_requests':s.scalar(select(func.count()).select_from(m.Request).where(m.Request.day.between(date(month.year,month.month,1),month_days(month.year,month.month)[-1]),m.Request.status=='APPROVED'))})
             if not vid:
                 continue
             v=require(s,m.ScheduleVersion,vid)
@@ -157,7 +158,7 @@ def annual_statistics(service, plan_id):
                 for d in days:
                     personal.append(dict(employee_id=e.id,day=str(d),code=codes[e.id,d],version_id=vid))
                 from core.objectives.rest_checks import rest_windows
-                cfg=__import__('core.validation.transition_checks',fromlist=['transition_config']).transition_config(data)
+                cfg=transition_config(data)
                 for sat,sun,pairs in rest_windows(data,days).weekends:
                     cell=lambda day: codes.get((e.id,day),data.previous.get((e.id,day)))
                     row['full_weekends']+=int(cell(sat)=='OFF' and cell(sun)=='OFF' and all(cell(d)!=str(k) for d,k in pairs))
