@@ -35,7 +35,8 @@ const names:Record<string,string>={total_shifts:'Tổng ca',work:'Tổng công',
 const codes=computed<Record<string,Code>>(()=>Object.fromEntries((view.value?.calendar?.assignments??[]).map((a:any)=>[`${a.employee_id}|${a.day}`,a.code])))
 const changed=computed(()=>new Set(Object.keys(edits.value)))
 const changes=computed(()=>Object.entries(edits.value).filter(([k,c])=>codes.value[k]!==c).map(([key,code])=>{const [i,day]=key.split('|');return {employee_id:Number(i),day,code,before:codes.value[key]}}))
-async function run(fn:()=>Promise<void>){busy.value=true;error.value='';try{await fn()}catch(e){error.value=String(e)}finally{busy.value=false}}
+let pendingActions=0
+async function run(fn:()=>Promise<void>){pendingActions++;busy.value=true;error.value='';try{await fn()}catch(e){error.value=String(e)}finally{pendingActions--;busy.value=pendingActions>0}}
 let loadGeneration=0
 async function load(){
  const generation=++loadGeneration,month=props.monthId,type=kind.value
