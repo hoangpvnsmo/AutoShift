@@ -4,7 +4,7 @@ This measures hard-model/workforce optimization. It does not claim global
 optimality of later quality tiers; benchmark_business exercises full workflows.
 No names, assignments or other personal data are written to the result.
 """
-import argparse,json,random,sqlite3,statistics,sys,time
+import argparse,hashlib,json,random,sqlite3,statistics,sys,time
 from contextlib import closing
 from dataclasses import replace
 from datetime import date
@@ -15,7 +15,8 @@ def main():
     p=argparse.ArgumentParser();p.add_argument('--root',type=Path,required=True)
     p.add_argument('--database',type=Path,required=True);p.add_argument('--month-id',type=int,required=True)
     p.add_argument('--output',type=Path,required=True);p.add_argument('--repeats',type=int,default=3)
-    p.add_argument('--seconds',type=float,default=3);args=p.parse_args();sys.path.insert(0,str(args.root.resolve()))
+    p.add_argument('--seconds',type=float,default=3);p.add_argument('--models-only',action='store_true')
+    args=p.parse_args();sys.path.insert(0,str(args.root.resolve()))
     from tests.test_v50 import fixture
     from tests.test_admin_support import admin_fixture
     from core.data.models import Request
@@ -48,13 +49,16 @@ def main():
     results=[]
     for name,data,baseline,fixed in cases:
         runs=[]
-        for repeat in range(args.repeats):
+        for repeat in range(1 if args.models_only else args.repeats):
             start=time.perf_counter();ctx,_,_,_=build_stage3(data)
             if fixed:
                 for key,var in ctx.x.items():ctx.model.add(var==int(baseline[key[0],key[1]]==str(key[2])))
+            model_digest=hashlib.sha256(str(ctx.model.proto).encode('utf-8')).hexdigest()
+            if args.models_only:
+                runs.append(dict(status='MODEL_ONLY',model_digest=model_digest,seconds=round(time.perf_counter()-start,6)));continue
             solver=cp_model.CpSolver();solver.parameters.num_search_workers=1;solver.parameters.random_seed=2027
             solver.parameters.max_time_in_seconds=args.seconds
-            status=solver.solve(ctx.model);row=dict(status=solver.status_name(status),seconds=round(time.perf_counter()-start,6))
+            status=solver.solve(ctx.model);row=dict(status=solver.status_name(status),seconds=round(time.perf_counter()-start,6),model_digest=model_digest)
             if status in (cp_model.OPTIMAL,cp_model.FEASIBLE):
                 assignments={(i,d):next((s for s in ctx.shifts if solver.value(ctx.x[i,d,s])),0) for i,d in ctx.worked}
                 errors,cells,_=check_admin_credits(data,ctx.days,assignments)
@@ -66,7 +70,7 @@ def main():
             runs.append(row)
         result=dict(case=name,input_digest=digest(serialize(data)),fixed=fixed,runs=runs,median_seconds=statistics.median(r['seconds'] for r in runs))
         results.append(result);print(json.dumps({k:v for k,v in result.items() if k not in ('runs','input_digest')}),flush=True)
-    out=dict(seed=2027,workers=1,time_limit=args.seconds,repeats=args.repeats,scope='Hard model and workforce objective; independent complete quality vectors',cases=results)
+    out=dict(seed=2027,workers=1,time_limit=args.seconds,repeats=args.repeats,models_only=args.models_only,scope='Hard model and workforce objective; independent complete quality vectors',cases=results)
     args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(out,ensure_ascii=False,indent=2),encoding='utf-8',newline='\n')
 
 

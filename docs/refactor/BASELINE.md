@@ -47,3 +47,7 @@ npm run build
 ```
 
 Danh mục module/schema/cycle: `inventory-before.json`. Các phép đo sau refactor sẽ được lưu riêng, không ghi đè các số đo baseline.
+
+## Đối chứng cuối
+
+Giữ nguyên các số đo ban đầu phía trên. Lượt so sánh cuối dùng 5 request/API ở cả hai checkout, cùng online backup; kết quả nằm trong `api-before-final.json`/`api-after-final.json` và bảng FINAL_REPORT. Chạy Solver 3 lần/case, seed 2027, 1 worker, 3 giây; kiểm thêm SHA mô hình CP cho 9 case. Không diễn giải 9 vector giống nhau thành bằng chứng tối ưu toàn cục cho mọi tầng sau.

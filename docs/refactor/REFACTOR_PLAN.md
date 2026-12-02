@@ -63,3 +63,11 @@ File tải HTTP đặt ở thư mục tạm riêng, xóa sau khi gửi xong. Fil
 Tách Nhân sự, Quy tắc, Yêu cầu/nguyện vọng và Lịch sử thành component có trạng thái/load/save riêng; App giữ điều phối lịch, Solver và các luồng chung. Một RequestEditor dùng cho cả lịch và trang yêu cầu. Các trang nhập lấy nguồn `/inputs`; xem phiên bản lấy snapshot. ScheduleGrid dùng dữ liệu hiệu lực theo ngày cho quyền ca/phụ trách, và hiển thị `—` cho chỉ tiêu chưa tải. Thống kê năm chỉ được nạp khi mở chi tiết, không xóa các ô V2 đang sửa.
 
 Chỉ đăng ký các component Element Plus thực sự dùng. Các trang phụ tải bất đồng bộ, bảng/tab chỉ thuộc chunk Yêu cầu; giữ nguyên locale tiếng Việt và CSS hiện hành. Typecheck, 22/22 Vitest và production build đã chạy thành công. Bản build hiện tại có entry khoảng 477 KB (trước 1.187 KB); tổng bundle và E2E sẽ được đo/ghi nhận cuối cùng, không suy từ kích thước entry ra tốc độ sử dụng thực tế.
+
+## Giai đoạn 7–8 đã thực hiện
+
+Backend cuối 579/579, frontend 22/22, typecheck/build, 5 luồng browser thật và cài từ checkout/venv/npm sạch đã chạy. Có kiểm tra worker bị kill, khởi động lại, DB locked, rollback và công cụ kiểm digest/grid/JSON refs ngoài SQLite FK. Runner tổng hợp không đụng DB thật/cổng 8765. Test fixture stale/Clear/CASCADE đã được công khai trong TEST_MATRIX, giữ nguyên nghiệp vụ và thêm test mặc định CASCADE thay cho giả định số ô không đúng với bước cân bằng tùy chọn.
+
+Benchmark CP 9 case có mô hình/vector giống nhau; benchmark workflow/API/bundle và mọi giới hạn nằm trong FINAL_REPORT. Không tối ưu core CP hoặc nới hard để cải thiện thời gian. Nạp thống kê tháng chỉ đọc tháng láng giềng và vẫn hợp nhất lịch sử import cho cuối tuần đầu tháng.
+
+README, ARCHITECTURE, DATABASE, BUSINESS_WORKFLOW, RULES_AND_OBJECTIVES, TEST_MATRIX và FINAL_REPORT là bộ bàn giao hiện hành. `document_reference.py` sinh phụ lục schema/module/rule/API/test; khi không cung cấp log test sẽ ghi NOT_RUN thay vì tự đánh PASS. Các log và CSDL thử giữ ở artifacts, không đưa dữ liệu nhân sự lên Git.

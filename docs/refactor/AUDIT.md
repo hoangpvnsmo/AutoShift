@@ -5,7 +5,7 @@ Baseline: commit `fe83cce`, ngày 02/12/2026. Rà soát source được Git qu�
 ## Phạm vi và bằng chứng
 
 - 178 module Python; Vue/TypeScript, CLI, scripts, migrations và toàn bộ catalogue Validator đều được kiểm kê.
-- SQLite có 37 bảng nghiệp vụ và bảng Alembic. `integrity_check=ok`, `foreign_key_check` không có lỗi trên bản sao.
+- SQLite khảo sát có 37 bảng ngoài Alembic: 36 bảng ORM hiện hành và `v1_amendments` tồn dư lịch sử (0 dòng, không còn đường ghi hiện hành); giữ nguyên khi nâng cấp. `integrity_check=ok`, `foreign_key_check` không có lỗi trên bản sao.
 - 3 thành phần liên thông mạnh trong đồ thị import, kể cả import trong hàm/dynamic import. Đây là phụ thuộc vòng cần xử lý, không đồng nghĩa cả ba đều gây lỗi khởi động.
 - 0 trường hợp `business_schedules.v0_id` khác `planning_months.baseline_version_id` trong dữ liệu khảo sát.
 - Có 13 tháng mà `current_version_id` khác `v1_id`. Hai trường này hiện có **vai trò khác nhau**: lịch đã áp dụng/nguồn tương thích và bản V1 mới nhất. Không được gộp chúng chỉ vì cùng trỏ vào schedule_versions.
