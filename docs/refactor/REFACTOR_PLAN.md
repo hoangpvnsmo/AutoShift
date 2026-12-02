@@ -57,3 +57,9 @@ Cân năm bảo vệ V1 đã chốt ngay cả khi thêm giờ tắt. V1 là ledg
 Lịch sử đọc nhân sự, nguyện vọng và cấu hình từ snapshot, vẫn cho phép overlay yêu cầu hiện hành được gắn nhãn riêng. `/months/{id}/inputs` cung cấp dữ liệu hiện tại cho màn hình cấu hình/nhân sự; lịch cũ vẫn xem/xuất được khi input mới đang sai. Kiểm tra V2 dùng quyền hỗ trợ ADMIN và biên vận hành hiện tại; V0/V1 lịch sử không bị nạp đè. API trả phạm vi validation rõ ràng và giữ kết quả kiểm tra snapshot đã lưu.
 
 File tải HTTP đặt ở thư mục tạm riêng, xóa sau khi gửi xong. File sót do tiến trình ngắt được dọn sau 24 giờ trong đúng thư mục này; không dọn bản sao CSDL, lịch sử hoặc file xuất CLI. Đã chạy 4/4 kiểm thử mới và 73/73 hồi quy liên quan; số truy vấn báo cáo công năm không tăng theo số tháng trong kiểm thử 1 → 12 tháng.
+
+## Giai đoạn 6: màn hình và tải mã giao diện
+
+Tách Nhân sự, Quy tắc, Yêu cầu/nguyện vọng và Lịch sử thành component có trạng thái/load/save riêng; App giữ điều phối lịch, Solver và các luồng chung. Một RequestEditor dùng cho cả lịch và trang yêu cầu. Các trang nhập lấy nguồn `/inputs`; xem phiên bản lấy snapshot. ScheduleGrid dùng dữ liệu hiệu lực theo ngày cho quyền ca/phụ trách, và hiển thị `—` cho chỉ tiêu chưa tải. Thống kê năm chỉ được nạp khi mở chi tiết, không xóa các ô V2 đang sửa.
+
+Chỉ đăng ký các component Element Plus thực sự dùng. Các trang phụ tải bất đồng bộ, bảng/tab chỉ thuộc chunk Yêu cầu; giữ nguyên locale tiếng Việt và CSS hiện hành. Typecheck, 22/22 Vitest và production build đã chạy thành công. Bản build hiện tại có entry khoảng 477 KB (trước 1.187 KB); tổng bundle và E2E sẽ được đo/ghi nhận cuối cùng, không suy từ kích thước entry ra tốc độ sử dụng thực tế.

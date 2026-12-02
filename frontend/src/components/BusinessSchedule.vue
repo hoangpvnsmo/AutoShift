@@ -40,11 +40,20 @@ let loadGeneration=0
 async function load(){
  const generation=++loadGeneration,month=props.monthId,type=kind.value
  const published=type==='V1'&&publishedView.value?'&published=true':''
- const [calendar,logs]=await Promise.all([api(`/business/months/${month}?kind=${type}${published}`),api(`/business/months/${month}/swaps`)])
+ const [calendar,logs]=await Promise.all([api(`/business/months/${month}?kind=${type}${published}${detailedStats.value?'&include_year=true':''}`),api(`/business/months/${month}/swaps`)])
  if(generation!==loadGeneration)return
  view.value=calendar;history.value=logs;preview.value=undefined;edits.value={};editor.value=undefined
 }
 watch(()=>[props.monthId,props.revision,props.technicalVersion,kind.value,publishedView.value],()=>run(load),{immediate:true})
+watch(detailedStats,async enabled=>{
+ if(!enabled||!view.value?.calendar||view.value.year_metrics_loaded)return
+ const generation=loadGeneration,month=props.monthId,type=kind.value
+ await run(async()=>{
+  const result=await api(`/business/months/${month}?kind=${type}&published=${publishedView.value}&include_year=true`)
+  if(generation!==loadGeneration||month!==props.monthId||type!==kind.value)return
+  view.value.metrics=result.metrics;view.value.year_metrics_loaded=true
+ })
+})
 function cell(employee:Employee,day:Day){
  if(kind.value==='V2'&&view.value?.lifecycle.approved_at){
   if(busy.value)return
