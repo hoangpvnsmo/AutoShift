@@ -1,6 +1,6 @@
 """Regenerate source-derived handover appendices; never reads the live DB."""
 from pathlib import Path
-import argparse,ast,re,sys
+import argparse,ast,re,subprocess,sys
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from autoshift5 import models as m
@@ -12,7 +12,7 @@ def cell(value):return str(value).replace('|','\\|').replace('\n',' ')
 
 
 def replace_section(path,marker,body):
-    text=path.read_text(encoding='utf-8').split(marker)[0]+marker+'\n\n'+body+'\n'
+    text=path.read_text(encoding='utf-8').split(marker)[0]+marker+'\n\n'+body.rstrip()+'\n'
     path.write_text(text,encoding='utf-8',newline='\n')
 
 
@@ -153,8 +153,17 @@ def test_reference(log=None):
     replace_section(ROOT/'docs/refactor/TEST_MATRIX.md','<!-- TEST_REFERENCE -->','\n'.join(rows))
 
 
+def change_reference():
+    changes=subprocess.check_output(['git','diff','--name-status','--find-renames','fe83cce'],cwd=ROOT,text=True)
+    rows=['| Git status | File |','|---|---|']
+    for line in changes.splitlines():
+        status,*paths=line.split('\t')
+        rows.append('| '+status+' | '+cell(' → '.join(paths))+' |')
+    replace_section(ROOT/'docs/refactor/FINAL_REPORT.md','<!-- CHANGED_FILES -->','\n'.join(rows))
+
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('--test-log',type=Path)
     args=parser.parse_args()
-    schema();rules();modules();test_reference(args.test_log)
+    schema();rules();modules();test_reference(args.test_log);change_reference()
     print('Regenerated schema, rule, module and test appendices.')

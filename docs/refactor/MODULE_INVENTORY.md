@@ -4,15 +4,6 @@ Generated from tracked/untracked source (gitignore respected), including nested 
 
 Cycles: `[]`.
 
-## `scripts/document_reference.py`
-
-Regenerate source-derived handover appendices; never reads the live DB.
-
-- Imports: `argparse`, `ast`, `autoshift5`, `autoshift5.models`, `pathlib`, `pathlib.Path`, `re`, `scripts.audit_project`, `scripts.audit_project.module_graph`, `sys`, `validator.catalog`, `validator.catalog.RULES`.
-- Callers: .
-- Direct model references: `Base`.
-- Functions: `cell:11`, `replace_section:14`, `schema:19`, `rules:78`, `modules:96`, `test_reference:114`, `tests:79`.
-
 ## `autoshift5/__init__.py`
 
 AutoShift 5 application layer. The 4.9 core remains byte-for-byte intact.
@@ -1223,6 +1214,15 @@ Read-only relational, JSON-reference, snapshot and grid integrity checks.
 - Callers: .
 - Direct model references: `AnnualRevision`, `Base`, `BusinessSchedule`, `InputSnapshot`, `PlanningMonth`, `ScheduleVersion`, `SolverRun`.
 - Functions: `inspect:14`, `main:50`.
+
+## `scripts/document_reference.py`
+
+Regenerate source-derived handover appendices; never reads the live DB.
+
+- Imports: `argparse`, `ast`, `autoshift5`, `autoshift5.models`, `pathlib`, `pathlib.Path`, `re`, `scripts.audit_project`, `scripts.audit_project.module_graph`, `subprocess`, `sys`, `validator.catalog`, `validator.catalog.RULES`.
+- Callers: .
+- Direct model references: `Base`.
+- Functions: `cell:11`, `replace_section:14`, `schema:19`, `rules:78`, `modules:96`, `test_reference:114`, `change_reference:156`, `tests:79`.
 
 ## `scripts/integration_december.py`
 

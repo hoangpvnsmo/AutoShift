@@ -60,6 +60,15 @@ cd ..
 
 Runner tổng hợp chạy backend, typecheck, Vitest, build, kiểm tra kiến trúc, tạo DB mới và E2E tuần tự. E2E cần Playwright/Chromium, nhận `PLAYWRIGHT_MODULE` và `CHROMIUM_PATH` khi dùng đường dẫn riêng. Chỉ chạy fixture ở cổng **8880**, xác minh DB trước thao tác. `--skip-backend` không đồng nghĩa backend được chạy lại.
 
+Cài công cụ browser riêng, không thêm vào dependencies ứng dụng:
+
+```powershell
+npm install --prefix artifacts/qa-tools --no-save playwright
+& .\artifacts\qa-tools\node_modules\.bin\playwright.cmd install chromium
+$env:PLAYWRIGHT_MODULE = (Resolve-Path artifacts/qa-tools/node_modules/playwright).Path
+.\.venv\Scripts\python.exe -X utf8 scripts/verify_project.py --node (Get-Command node.exe).Source
+```
+
 Benchmark: `scripts/benchmark_api.py`, `scripts/benchmark_refactor.py`, `scripts/benchmark_business.py`. Tham số, phạm vi đo và đối chứng nằm trong báo cáo refactor. Không sửa manifest/checkpoint để kế thừa chứng minh của mô hình đã thay đổi.
 
 ## Tài liệu bàn giao

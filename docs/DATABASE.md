@@ -613,4 +613,3 @@ Danh mục mã/FK và công cơ bản, đối chiếu định nghĩa dùng chung
 | credit | INTEGER | False | False |  |
 
 Constraints: `code IN ('1','2','3','OFF','CT','DT','BKD','T')`.
-
