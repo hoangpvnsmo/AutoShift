@@ -106,7 +106,9 @@ Danh mục tự động đầy đủ nằm ở [RULES_AND_OBJECTIVES](../RULES_A
 | Job lỗi/hủy/timeout | Không overwrite lịch tốt, trạng thái phân biệt, có thể chạy lại | PASS: `test_v50`, `test_cascade`, `test_replan`, `test_job_recovery` |
 | Import/request lỗi | Invalid schema/Excel, dữ liệu thiếu, CAS/stale, nguồn không nhất quán; thông báo và rollback | PASS: `test_input`, `test_v50`, `test_refactor_database`, `test_input_dependencies` |
 | Clean install | Checkout Git riêng, venv mới + pip requirements; npm ci từ lock; CLI init/help, 26 backend targeted, 22 Vitest/typecheck/build | PASS: `clean-verification.json` |
+| Full backend sạch | Source cuối, checkout/venv mới, toàn bộ Solver/Validator/backend | PASS: 579/579, 0 fail/error/skip; `clean-backend-complete.txt` |
 | Clean browser | Source checkout sạch + venv mới + npm dependencies mới, server/browser business thật, SQLite integrity | PASS: `qa-clean-checkout/results.json`, 9 bước |
+| Clean release QA | Chạy lại cả 5 browser flows cùng frontend/architecture/schema/integrity trên checkout sạch; truyền đường dẫn Playwright/Chromium rõ ràng | PASS: `qa-clean-release/results.json`, 21 PASS / 0 FAIL / 0 BLOCKED |
 
 ## Những điều chỉnh fixture đã công khai
 
