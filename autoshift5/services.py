@@ -157,7 +157,25 @@ class Service:
                     setting = m.MonthlySetting(month_id=mid, employee_id=e.id, position=pos)
                     s.add(setting)
                 setting.name, setting.group, setting.is_leader, setting.target_credit = e.name, e.group, e.is_leader, payload.target_credit
-                s.execute(delete(m.Permission).where(m.Permission.employee_id==e.id, m.Permission.valid_from==days[0], m.Permission.valid_until==days[-1]))
+                # Replace grants inside this month; retain each outside portion.
+                overlapping=list(s.scalars(select(m.Permission).where(m.Permission.employee_id==e.id,
+                    m.Permission.valid_from<=days[-1],(m.Permission.valid_until.is_(None))|(m.Permission.valid_until>=days[0]))))
+                remaining=[]
+                for grant in overlapping:
+                    if grant.valid_from<days[0]:remaining.append((grant.shift,grant.valid_from,days[0]-timedelta(days=1)))
+                    if grant.valid_until is None or grant.valid_until>days[-1]:remaining.append((grant.shift,days[-1]+timedelta(days=1),grant.valid_until))
+                    s.delete(grant)
+                s.flush()
+                # Retained portions may share the existing unique start key.
+                segments={}
+                for shift,first,last in remaining:
+                    key=(shift,first)
+                    if key not in segments or last is None or segments[key] is not None and last>segments[key]:segments[key]=last
+                for (shift,first),last in segments.items():
+                    existing=s.scalar(select(m.Permission).where(m.Permission.employee_id==e.id,m.Permission.shift==shift,m.Permission.valid_from==first))
+                    if existing:
+                        if last is None or existing.valid_until is not None and last>existing.valid_until:existing.valid_until=last
+                    else:s.add(m.Permission(employee_id=e.id,shift=shift,valid_from=first,valid_until=last))
                 s.add_all(m.Permission(employee_id=e.id, shift=k, valid_from=days[0], valid_until=days[-1]) for k in sorted(set(payload.allowed_shifts)))
                 s.flush()
                 load_month(s, mid)

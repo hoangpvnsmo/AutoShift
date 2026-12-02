@@ -20,6 +20,18 @@ from autoshift5.domain import deserialize,serialize
 
 
 class ReadViewTests(DBCase):
+    def test_annual_comparison_does_not_group_partial_shift_participation_with_full_month(self):
+        from dataclasses import replace
+        data,codes=fixture()
+        data=replace(data,rules={**data.rules,'staff_changes':{'7':[{'from':'2028-01-31','group':'ADMIN','is_leader':False,'allowed_shifts':[2]}]}})
+        validate_month(data,codes)
+        with self.service.sessions.begin() as s:seed_month(s,data,codes)
+        with TestClient(create_app(self.path,start_workers=False)) as client:report=client.get('/api/business/years/2028').json()
+        rows={row['employee_id']:row for row in report['employees']}
+        self.assertEqual(rows[7]['participation'],dict(shift_days=30,admin_days=1))
+        self.assertEqual(rows[8]['participation'],dict(shift_days=31,admin_days=0))
+        self.assertNotEqual(rows[7]['comparison_group'],rows[8]['comparison_group'])
+
     def test_invalid_current_inputs_do_not_prevent_historical_calendar_or_export(self):
         _,_,mid=self.seed()
         with self.service.sessions.begin() as s:

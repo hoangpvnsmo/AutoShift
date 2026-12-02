@@ -1,7 +1,7 @@
 """Hand-count date-effective ledgers and verify independent CP expressions."""
 from dataclasses import replace
 from datetime import date
-from sqlalchemy import delete
+from sqlalchemy import delete,select
 from ortools.sat.python import cp_model
 from tests.test_v50 import DBCase,fixture,seed_month,ASOF
 from autoshift5 import models as m,business as b
@@ -25,6 +25,22 @@ from validator.quality import validate_quality
 
 
 class EffectiveInputTests(DBCase):
+    def test_monthly_permission_edit_replaces_partial_grants_and_preserves_other_months(self):
+        _,_,mid=self.seed()
+        with self.service.sessions.begin() as s:
+            s.add_all([m.Permission(employee_id=1,shift=3,valid_from=date(2027,12,1),valid_until=date(2028,3,31)),
+                m.Permission(employee_id=1,shift=3,valid_from=date(2028,2,1),valid_until=date(2028,6,30)),
+                m.Permission(employee_id=1,shift=2,valid_from=date(2028,1,10),valid_until=date(2028,1,20))])
+            old=s.get(m.PlanningMonth,mid).baseline_version_id
+        from autoshift5.schemas import EmployeeInput
+        self.service.employee(EmployeeInput(revision=1,id=1,name='Updated',group='SHIFT',is_leader=True,allowed_shifts=[2],month_ids=[mid]))
+        with self.service.sessions() as s:
+            data,_=load_month(s,mid);person=data.employees[0]
+            for day in (1,15,31):self.assertEqual(employee_on(data,person,date(2028,1,day)).allowed_shifts,(2,))
+            grants=list(s.scalars(select(m.Permission).where(m.Permission.employee_id==1,m.Permission.shift==3)))
+            self.assertEqual(sorted((g.valid_from,g.valid_until) for g in grants),[(date(2027,12,1),date(2027,12,31)),(date(2028,2,1),date(2028,6,30))])
+            self.assertEqual(s.get(m.PlanningMonth,mid).baseline_version_id,old)
+
     def test_dated_relational_permissions_are_shared_by_solver_and_validator(self):
         _,codes,mid=self.seed()
         with self.service.sessions.begin() as s:

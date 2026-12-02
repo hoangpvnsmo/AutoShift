@@ -187,7 +187,8 @@ def register(app: FastAPI, service):
             for item in totals.values():
                 keys=set(item['plan'])|set(item['approved'])|set(item['future'])
                 # Group on equivalent duties and annual target, separate SHIFT from ADMIN.
-                item['comparison_group']=str((item['group'],item['allowed_shifts'],item['plan'].get('target')))
+                item['participation']=dict(shift_days=item['forecast'].get('shift_active_days',0),admin_days=item['forecast'].get('admin_active_days',0))
+                item['comparison_group']=str((item['group'],item['allowed_shifts'],item['plan'].get('target'),item['participation']['shift_days']))
                 groups[item['comparison_group']].append(item)
             summary={}
             for group,people in groups.items():
