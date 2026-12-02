@@ -85,7 +85,9 @@ def execute_replan(engine,job_id):
             s.execute(update(m.State).where(m.State.id==1).values(revision=m.State.revision))
             job=require(s,m.SolverRun,job_id)
             if job.cancel_requested or job.status!='RUNNING':return
-            if revision(s)!=expected or manifest(s,job.annual_plan_id)!=raw['source_manifest']:
+            from .input_dependencies import assert_job_current
+            assert_job_current(s,job)
+            if manifest(s,job.annual_plan_id)!=raw['source_manifest']:
                 raise Conflict('STALE: đầu vào/V0 đã đổi; không giữ phương án REPLAN cũ.')
             if not result.entries:
                 job.status=result.status;job.error='Không tìm được phương án REPLAN hợp lệ. '+result.status

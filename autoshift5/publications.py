@@ -36,7 +36,8 @@ def publish(service,month_id,payload):
         version=require(s,m.ScheduleVersion,row.v1_id)
         if version.proof.get('requires_repair'):raise Conflict('Chạy REPAIR sau khi mở lại V1 trước khi công bố.')
         if version.status!='DRAFT':raise Conflict('Cần bản V1 nháp hiện hành để công bố dự kiến.')
-        if version.input_revision!=payload.revision:raise Conflict('Đầu vào đã đổi sau khi lập V1; chạy REPAIR trước khi công bố bản cập nhật.')
+        from .input_dependencies import assert_versions_current
+        assert_versions_current(s,[version],payload.revision)
         data,prefs,codes,snap=frame(s,row,'V1')
         checked=check_grid(data,codes,prefs,snap.work_policy)
         if checked['report']['errors']:raise Conflict('V1 còn lỗi cứng; kiểm tra và REPAIR trước khi công bố dự kiến.')

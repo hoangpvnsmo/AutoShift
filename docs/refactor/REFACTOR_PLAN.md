@@ -33,3 +33,11 @@ Migration 0009 bỏ duy nhất cột dẫn xuất `business_schedules.v0_id` sau
 `input_data` chỉ tổng hợp nguồn đọc; `repository` lưu snapshot; `version_service` điều phối tạo phiên bản/lifecycle; `serialization` dùng chung cho API; `schedule_sources` chọn nguồn lịch; `provenance` tránh hash lại khi dấu vết file không đổi. Worker không còn phải import ngược worker entrypoint chỉ để dùng exception; validation REPLAN dùng chung không phụ thuộc worker.
 
 Đồ thị import, kể cả import trong hàm/dynamic import: từ 3 SCC về 0. Đã chạy 47/47 regression dữ liệu, ADMIN, thêm giờ và REPLAN, cùng 2/2 test kiến trúc/cache invalidation. Các test cũ chỉ đổi đường import khi hàm chuyển đúng tầng; không nới assertion hoặc đổi kỳ vọng nghiệp vụ.
+
+## Giai đoạn 3: phạm vi hiệu lực đầu vào
+
+Giữ `input_state.revision` làm CAS cho biểu mẫu/ghi đồng thời. Snapshot và SolverRun mới mang `input_dependencies` gồm hash dữ liệu tháng, khóa, con trỏ đã áp dụng, nguồn biên, ledger năm khi mục tiêu cần và chữ ký mã nguồn/runtime. Không thêm cột revision hoặc lưu thống kê dẫn xuất. Các job/snapshot cũ thiếu dấu vết được kiểm tra bảo thủ theo revision cũ.
+
+Ngoại lệ có chủ đích: tháng láng giềng mới xuất hiện sau khi chạy chưa từng là đầu vào; trước lưu/duyệt phải kiểm tra biên hiện tại trong transaction ghi. Tháng láng giềng đã tồn tại mà thay đổi vẫn làm kết quả cũ hết hiệu lực. V2 xa phạm vi không tham gia ledger công bằng năm. Mọi thành viên của gói năm/liên kết được kiểm tra trước khi đổi con trỏ.
+
+Kiểm thử REPLAN cũ chỉ tăng bộ đếm được cập nhật phần thiết lập để thay đổi ngày lễ của kế hoạch thật rồi tăng revision; giữ nguyên toàn bộ assertion từ chối và không tạo revision chính thức. Kiểm thử mới riêng xác nhận thay đổi khác năm được phép và stale CAS vẫn bị chặn. Đây là thay đổi mô hình hiệu lực được yêu cầu, không nới điều kiện nghiệm hoặc assertion.

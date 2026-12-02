@@ -99,8 +99,9 @@ def execute_cascade(engine,job_id):
         if not result.entries:raise NoSolution(result.status,'Không tìm được gói sửa hợp lệ; không lưu hoặc đổi lịch áp dụng.')
         with sessions.begin() as s:
             s.execute(update(m.State).where(m.State.id==1).values(revision=m.State.revision))
-            if revision(s)!=rev:raise Conflict('Đầu vào đã thay đổi trong lúc giải; không lưu gói.')
             j=require(s,m.SolverRun,job_id)
+            from .input_dependencies import assert_job_current
+            assert_job_current(s,j)
             if j.cancel_requested or j.status!='RUNNING':raise Cancelled()
             # Check every captured pointer, including the fixed frontier.
             for f in frames+([frontier] if frontier else []):

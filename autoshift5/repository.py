@@ -13,7 +13,10 @@ def snapshot(s, month_id, *, data=None, prefs=None, context=None, work_policy=..
     if data is None:
         data, prefs = load_month(s, month_id)
     raw = serialize(data, prefs or ())
-    raw['_context'] = context or {}
+    context=dict(context or {})
+    from .input_dependencies import KEY,for_snapshot
+    if KEY not in context:context[KEY]=for_snapshot(s,month_id,context)
+    raw['_context'] = context
     raw['_runtime_versions']=runtime_versions()
     profile = require(s, m.RuleProfile, require(s, m.PlanningMonth, month_id).rule_profile_id)
     snap = m.InputSnapshot(id=str(uuid4()), month_id=month_id, revision=revision(s),

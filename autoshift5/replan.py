@@ -178,13 +178,17 @@ def enqueue(service,plan_id,payload,trial=True):
             source_revision=latest(s,plan.id).number if latest(s,plan.id) else 0,
             fairness_source='V1 đã duyệt; V0 cho phần kế hoạch chưa chốt. Không lấy V2 tính công bằng.',
             boundary_source='V2 hiện hành cho đuôi hard rules, giữ phần trước ngày hiệu lực.')
+        from .input_dependencies import KEY,capture
+        # Capture existing inputs, never the proposed changes being trialled.
+        dependencies=capture(s,[x['month'].id for x in specs if x['role']!='LEDGER'],include_year=True)
         ids=[]
         for spec in specs:
             context={k:spec[k] for k in ('role','version_id','locks','prefix')}
             context['fair_prefix']=spec.get('fair_prefix',[])
+            context[KEY]=dependencies
             snap=snapshot(s,spec['month'].id,data=spec['data'],prefs=spec['prefs'],context=context,work_policy=spec['policy'])
             ids.append(snap.id)
-        options={**payload.model_dump(mode='json'),'replan_plan_id':plan.id,'source_manifest':manifest(s,plan.id),'as_of':now().isoformat()}
+        options={**payload.model_dump(mode='json'),'replan_plan_id':plan.id,'source_manifest':manifest(s,plan.id),'as_of':now().isoformat(),KEY:dependencies}
         run=m.SolverRun(id=str(uuid4()),scope_key='workspace',annual_plan_id=plan.id,mode='REPLAN',status='QUEUED',revision=revision(s),options=options,snapshots=ids)
         s.add(run);s.flush();audit(s,'REPLAN_QUEUED',run.id,options)
         return row_dict(run)
@@ -222,7 +226,9 @@ def confirm(service,plan_id,job_id,payload):
         if job.annual_plan_id!=plan_id or job.mode!='REPLAN':raise ValueError('Job không thuộc REPLAN này.')
         if (job.result or {}).get('revision_id'):return dict(revision=revision(s),revision_id=job.result['revision_id'],already_applied=True)
         if job.status!='SUCCEEDED' or job.cancel_requested:raise Conflict('Chỉ áp dụng REPLAN thành công chưa hủy.')
-        if job.revision!=payload.revision or revision(s)!=payload.revision or manifest(s,plan_id)!=job.options['source_manifest']:raise Conflict('Đầu vào/V0 đã đổi; chạy lại REPLAN.')
+        from .input_dependencies import assert_job_current
+        assert_job_current(s,job,expected_revision=payload.revision)
+        if revision(s)!=payload.revision or manifest(s,plan_id)!=job.options['source_manifest']:raise Conflict('Đầu vào/V0 đã đổi; chạy lại REPLAN.')
         ledger,frames,frontier,original=frames_for(s,job)
         flat=result_codes(s,job)
         entries,_=inspect(frames,frontier,flat,job.options)

@@ -237,11 +237,15 @@ class Service:
             context=require(s,m.InputSnapshot,v.snapshot_id).payload.get('_context',{})
             if context.get('cascade_job_id'):
                 raise Conflict('Bản nháp thuộc gói sửa liên kết. Duyệt toàn bộ gói trong kết quả Solver để tránh áp dụng một phần.')
+            if v.source=='ANNUAL':
+                raise Conflict('Duyệt toàn bộ kế hoạch năm để giữ V0 nguyên tử, không duyệt từng tháng riêng.')
             month = require(s, m.PlanningMonth, v.month_id)
             if v.status != 'DRAFT':
                 raise Conflict('Phiên bản đã xác nhận là bất biến. Khôi phục/chỉnh sửa bằng phiên bản con mới.')
-            if month.current_version_id != payload.expected_current_version_id or v.input_revision != payload.revision:
+            if month.current_version_id != payload.expected_current_version_id:
                 raise Conflict('Lịch áp dụng hoặc dữ liệu đầu vào đã đổi; chạy/kiểm tra lại bản nháp trước khi duyệt.')
+            from .input_dependencies import assert_versions_current
+            assert_versions_current(s,[v],payload.revision)
             data, prefs = load_month(s, month.id)
             profile = require(s, m.RuleProfile, month.rule_profile_id)
             codes = codes_for(s, v.id)
@@ -269,12 +273,12 @@ class Service:
             audit(s, 'CONFIRM_VERSION', v.id, payload.model_dump(mode='json'))
             return dict(revision=revision(s), version_id=v.id, status=v.status)
 
-    def _check_neighbors(self, s, data, codes):
+    def _check_neighbors(self, s, data, codes, *, excluded_month_ids=()):
         first, *_, last = month_days(data.year, data.month)
         reports = []
         for day, side in ((first-timedelta(days=1), 'left'), (last+timedelta(days=1), 'right')):
             other = s.scalar(select(m.PlanningMonth).where(m.PlanningMonth.year==day.year, m.PlanningMonth.month==day.month))
-            if not other or not other.current_version_id:
+            if not other or other.id in excluded_month_ids or not other.current_version_id:
                 continue
             v = require(s, m.ScheduleVersion, other.current_version_id)
             snap = require(s, m.InputSnapshot, v.snapshot_id)
@@ -390,6 +394,11 @@ class Service:
                 pending = s.scalars(select(m.Request.id).where(m.Request.day.between(date(months[0].year, months[0].month, 1), month_days(months[0].year, months[0].month)[-1]), m.Request.status=='APPROVED')).all()
                 if not set(pending)<=set(payload.request_ids):
                     raise Conflict('Cần chọn tất cả yêu cầu đã duyệt chưa áp dụng trong tháng để không bỏ yêu cầu bắt buộc.')
+            from .input_dependencies import KEY,capture
+            from .overtime import current_policy
+            prepared={mo.id:(*load_month(s,mo.id),require(s,m.RuleProfile,mo.rule_profile_id).work_policy) for mo in months}
+            dependencies=capture(s,[mo.id for mo in months],prepared=prepared,
+                include_year=payload.mode=='ANNUAL' or payload.mode=='REPAIR' and payload.repair_balance or payload.mode=='FRESH' and current_policy(s)['enabled'])
             snapshots = []
             for month in months:
                 locks = [dict(employee_id=l.employee_id, day=str(l.day)) for l in s.scalars(select(m.ScheduleLock).where(m.ScheduleLock.month_id==month.id))]
@@ -398,7 +407,9 @@ class Service:
                     m.Request.day.between(days[0],days[-1]),m.Request.status=='APPROVED')))
                 context = dict(baseline=baseline if len(months)==1 else None, current_version=month.current_version_id,
                                request_ids=applied_request_ids, locks=locks, options=payload.model_dump(mode='json'))
-                snap = snapshot(s, month.id, context=context)
+                context[KEY]=dependencies
+                data,prefs,policy=prepared[month.id]
+                snap = snapshot(s, month.id, data=data,prefs=prefs,context=context,work_policy=policy)
                 snapshots.append(snap.id)
             balance_context={}
             from .overtime import current_policy
@@ -407,7 +418,7 @@ class Service:
                 balance_context={'repair_balance_context':capture_context(s,months)}
             run = m.SolverRun(id=str(uuid4()), scope_key='workspace', month_id=payload.month_id,
                               annual_plan_id=payload.annual_plan_id, mode=payload.mode, status='QUEUED', revision=revision(s),
-                              options={**payload.model_dump(mode='json'), 'baseline_version_id': baseline,**balance_context}, snapshots=snapshots)
+                              options={**payload.model_dump(mode='json'), 'baseline_version_id': baseline,**balance_context,KEY:dependencies}, snapshots=snapshots)
             s.add(run)
             s.flush()
             audit(s, 'SOLVER_QUEUED', run.id, run.options)

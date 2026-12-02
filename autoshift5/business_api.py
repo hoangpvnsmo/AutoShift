@@ -69,7 +69,11 @@ def register(app: FastAPI, service):
             from .publications import latest,selected_version
             publication=latest(s,month_id)
             state['preliminary_publication']=row_dict(publication) if publication else None
-            state['preliminary_outdated']=bool(publication and (publication.version_id!=row.v1_id or (not row.approved_at and publication.input_revision!=revision(s))))
+            state['preliminary_outdated']=bool(publication and publication.version_id!=row.v1_id)
+            if publication and not row.approved_at and not state['preliminary_outdated']:
+                from .input_dependencies import assert_versions_current
+                try:assert_versions_current(s,[require(s,m.ScheduleVersion,publication.version_id)],revision(s))
+                except Conflict:state['preliminary_outdated']=True
             state['publication_history']=[row_dict(p) for p in s.scalars(select(m.V1Publication).where(m.V1Publication.month_id==month_id).order_by(m.V1Publication.published_at.desc()))]
             state['v1_status']='APPROVED' if row.approved_at else 'PRELIMINARY' if publication and not state['preliminary_outdated'] else 'DRAFT'
             state['access_mode']='LOCAL_ONLY_NO_AUTHENTICATION'
@@ -105,8 +109,8 @@ def register(app: FastAPI, service):
             b.approved_guard(s,month_id)
             v=require(s,m.ScheduleVersion,payload.version_id)
             if v.month_id!=month_id or v.status!='DRAFT': raise ValueError('Chỉ chọn bản nháp đúng tháng làm V1.')
-            # A selection changes the workspace revision; keep original input revision check explicit.
-            if v.input_revision!=payload.revision: raise Conflict('Bản nháp cũ; chạy lại theo đầu vào hiện tại.')
+            from .input_dependencies import assert_versions_current
+            assert_versions_current(s,[v],payload.revision)
             row=b.lifecycle(s,month_id);row.v1_id=v.id
             # Selecting a computed draft is metadata only, not an input mutation.
             audit(s,'SELECT_V1_DRAFT',month_id,{'version_id':v.id})

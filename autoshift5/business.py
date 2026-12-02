@@ -145,8 +145,8 @@ def approve(service, month_id, payload):
         version = require(s,m.ScheduleVersion,row.v1_id)
         if version.proof.get('requires_repair'):
             raise Conflict('V1 vừa mở lại. Chạy REPAIR theo đầu vào hiện tại trước khi chốt.')
-        if version.input_revision != payload.revision:
-            raise Conflict('Đầu vào đã đổi sau khi lập V1. Chạy lại REPAIR trước khi phê duyệt.')
+        from .input_dependencies import assert_versions_current
+        assert_versions_current(s,[version],payload.revision)
         data,prefs,codes,snap = frame(s,row,'V1')
         result = validate_proposal(s,row,codes)
         if not result['valid']: raise Conflict('Không phê duyệt: '+rejection_message(result))

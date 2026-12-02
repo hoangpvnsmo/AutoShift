@@ -69,10 +69,12 @@ def confirm_plan(service, plan_id, version_ids, expected_revision):
         if len(versions)!=len(months) or {v.month_id for v in versions}!={mo.id for mo in months}:
             raise ValueError('Cần đúng một bản nháp cho mọi tháng trong kế hoạch.')
         by_month = {v.month_id:v for v in versions}
+        from .input_dependencies import assert_versions_current
+        assert_versions_current(s,versions,expected_revision)
         checked = []
         for month in months:
             v = by_month[month.id]
-            if v.status!='DRAFT' or v.input_revision!=expected_revision:
+            if v.status!='DRAFT':
                 raise Conflict('Bản nháp không còn cùng revision đầu vào. Chạy lại cả kế hoạch.')
             snap = require(s, m.InputSnapshot, v.snapshot_id)
             data,prefs = deserialize(snap.payload)
@@ -83,6 +85,11 @@ def confirm_plan(service, plan_id, version_ids, expected_revision):
                 if boundary['errors']:
                     raise ValueError('Lỗi biên; không duyệt một phần kế hoạch.')
             checked.append((data,codes,report))
+        for data,codes,_ in (checked[:1]+checked[-1:]):
+            service._check_neighbors(s,data,codes,excluded_month_ids=set(by_month))
+        # Validate every member and external boundary before changing any pointer.
+        for month,(data,codes,report) in zip(months,checked):
+            v=by_month[month.id]
             v.status,v.confirmed_at='PLANNED',now()
             month.current_version_id,month.baseline_version_id=v.id,v.id
             s.execute(delete(m.HistoricalAssignment).where(m.HistoricalAssignment.month_id==month.id))

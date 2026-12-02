@@ -179,7 +179,13 @@ class ReplanTests(DBCase):
         pid,_=self.seed_plan()
         job,result=self.run_replan(pid,[StaffChange(employee_id=7,group='SHIFT',allowed_shifts=[2],is_leader=False)],budget=4)
         self.assertEqual(result['status'],'SUCCEEDED',result['error'])
-        with self.service.sessions.begin() as s:bump(s,1)
+        with self.service.sessions.begin() as s:
+            # A counter increment alone is no longer evidence of stale inputs.
+            # Change the actual plan inputs as well to exercise stale rejection.
+            mid=s.scalar(select(m.PlanningMonth.id).where(m.PlanningMonth.annual_plan_id==pid))
+            month=s.get(m.PlanningMonth,mid)
+            s.add(m.Holiday(month_id=mid,day=date(month.year,month.month,1),note='Changed after trial'))
+            bump(s,1)
         with self.assertRaises(Conflict):confirm(self.service,pid,job['id'],Revision(revision=2))
         with self.service.sessions() as s:self.assertEqual(s.scalar(select(func.count()).select_from(m.AnnualRevision)),0)
 
