@@ -1,9 +1,10 @@
 """Giai đoạn 3: chính sách ADMIN và kiểm tra độc lập với CP-SAT."""
 from dataclasses import dataclass
 from collections import Counter
+from datetime import date
 from core.validation.credit_checks import request_map, check_work_credit, target_credit, SHIFT_CODES, NON_SHIFT_CODES
 from core.data.calendar_utils import month_days
-from core.data.effective_staff import employee_on
+from core.data.effective_staff import employee_on, admin_support_allowed
 
 @dataclass(frozen=True)
 class AdminPolicy:
@@ -14,6 +15,7 @@ class AdminPolicy:
 
 
 def admin_policy(data):
+    validate_support_permissions(data)
     raw = data.rules['admin_support']
     for key in ('enabled', 'allow_weekend', 'allow_holiday'):
         if type(raw.get(key)) is not bool:
@@ -31,8 +33,27 @@ def admin_policy(data):
 
 def admin_allowed(e,d,s,data,policy):
     return (policy.enabled and e.group=='ADMIN' and s in policy.allowed_shifts
+            and not e.is_leader and admin_support_allowed(data,e.id,d)
             and s in e.allowed_shifts and d.weekday()<5
             and (d not in data.holidays or policy.allow_holiday))
+
+
+def validate_support_permissions(data):
+    config=data.rules.get('admin_support_permissions',{})
+    defaults=config.get('defaults',{});rows=config.get('exceptions',[])
+    if not isinstance(defaults,dict) or not isinstance(rows,list):
+        raise ValueError('Quyền hỗ trợ ADMIN: mặc định/ngoại lệ không hợp lệ.')
+    for key,value in defaults.items():
+        if not isinstance(key,str) or not key.isdecimal() or int(key)<=0 or type(value)is not bool:
+            raise ValueError('Quyền hỗ trợ ADMIN: cần ID dương và true/false.')
+    for j,row in enumerate(rows):
+        first=date.fromisoformat(row['from']);last=date.fromisoformat(row['until'])
+        if type(row['employee_id'])is not int or row['employee_id']<=0 or type(row['allowed'])is not bool or first>last:
+            raise ValueError('Ngoại lệ hỗ trợ ADMIN: ID/quyền/khoảng ngày không hợp lệ.')
+        for other in rows[:j]:
+            if (row['employee_id']==other['employee_id'] and row['allowed']!=other['allowed']
+                    and row['from']<=other['until'] and other['from']<=row['until']):
+                raise ValueError('Ngoại lệ hỗ trợ ADMIN chồng lấn có quyền mâu thuẫn.')
 
 
 def validate_admin_requests(data):

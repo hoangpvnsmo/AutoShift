@@ -105,6 +105,10 @@ def frame(s, row, kind, *, version_id=None):
     version = require(s, m.ScheduleVersion, vid)
     snap = require(s, m.InputSnapshot, version.snapshot_id)
     data, prefs = deserialize(snap.payload)
+    # Current operational edits must honor current rights; the saved snapshot
+    # remains unchanged for historical validation/export.
+    from .admin_support import attach
+    data=attach(s,data)
     codes = operational_codes(s, row.month_id) if kind == 'V2' else codes_for(s, vid)
     # A policy snapshot is immutable, but boundary assignments must follow current V2.
     first = date(data.year, data.month, 1)

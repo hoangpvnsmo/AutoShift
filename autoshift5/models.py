@@ -37,6 +37,24 @@ class Permission(Base):
     __table_args__ = (UniqueConstraint('employee_id', 'shift', 'valid_from'), CheckConstraint('shift IN (1,2,3)'),)
 
 
+class AdminSupportDefault(Base):
+    """One optional default per employee, independent of planning months."""
+    __tablename__ = 'admin_support_defaults'
+    employee_id: Mapped[int] = mapped_column(ForeignKey('employees.id'), primary_key=True)
+    allowed: Mapped[bool] = mapped_column(Boolean)
+
+
+class AdminSupportException(Base):
+    __tablename__ = 'admin_support_exceptions'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    employee_id: Mapped[int] = mapped_column(ForeignKey('employees.id'), index=True)
+    valid_from: Mapped[date] = mapped_column(Date)
+    valid_until: Mapped[date] = mapped_column(Date)
+    allowed: Mapped[bool] = mapped_column(Boolean)
+    __table_args__ = (CheckConstraint('valid_until>=valid_from'),
+                     UniqueConstraint('employee_id','valid_from','valid_until'))
+
+
 class WorkCode(Base):
     __tablename__ = 'work_codes'
     code: Mapped[str] = mapped_column(String(5), primary_key=True)

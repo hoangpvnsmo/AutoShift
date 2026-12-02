@@ -69,8 +69,9 @@ def prepare(s,plan_id,payload):
     if payload.effective_date<now().astimezone(LOCAL_TZ).date():
         raise Conflict('Không REPLAN có hiệu lực trong quá khứ.')
     from .overtime import current_policy
-    if not payload.reason.strip() or not(payload.changes or payload.demand or current_policy(s)['enabled']):
-        raise ValueError('Cần lý do và biến động nhân sự/định biên, hoặc bật cân bằng công quy đổi để REPLAN nghĩa vụ trực.')
+    from .admin_support import configured
+    if not payload.reason.strip() or not(payload.changes or payload.demand or current_policy(s)['enabled'] or configured(s)):
+        raise ValueError('Cần lý do và biến động nhân sự/định biên, cấu hình quyền hỗ trợ ADMIN hoặc bật cân bằng công quy đổi.')
     ids=[c.employee_id for c in payload.changes]
     if len(ids)!=len(set(ids)):raise ValueError('Nhân sự bị khai báo trùng.')
     for c in payload.changes:
@@ -237,7 +238,7 @@ def confirm(service,plan_id,job_id,payload):
             lifecycle(s,month.id).v0_id=v.id
             # Apply only the captured future inputs. Past roles/snapshots remain immutable.
             old_profile=require(s,m.RuleProfile,month.rule_profile_id)
-            profile=m.RuleProfile(name='REPLAN '+job.id+' '+str(month.id),revision=1,rules={k:v for k,v in entry['data'].rules.items() if k!='overtime'},work_policy=f.work_policy)
+            profile=m.RuleProfile(name='REPLAN '+job.id+' '+str(month.id),revision=1,rules={k:v for k,v in entry['data'].rules.items() if k not in ('overtime','admin_support_permissions')},work_policy=f.work_policy)
             s.add(profile);s.flush();month.rule_profile_id=profile.id
             for pos,e in enumerate(entry['data'].employees):
                 setting=s.get(m.MonthlySetting,(month.id,e.id))

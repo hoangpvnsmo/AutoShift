@@ -29,6 +29,7 @@ def create_plan(service, payload):
         s.flush()
         for j, number in enumerate(numbers):
             rules = deepcopy(data.rules)
+            rules.pop('admin_support_permissions',None)
             # Dated exceptions are not carried to different calendar dates.
             rules.setdefault('credit_policy', {})['daily_demand'] = {}
             profile = m.RuleProfile(name=f'Kế hoạch {plan.id} tháng {number}', revision=1, rules=rules)

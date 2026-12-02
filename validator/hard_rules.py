@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from datetime import date, timedelta
 from core.data.calendar_utils import month_days
 from core.validation.credit_checks import demand_requirements, check_work_credit
-from core.validation.admin_checks import validate_admin_requests
+from core.validation.admin_checks import validate_admin_requests, admin_allowed
 from core.validation.sequence_checks import sequence_limits
 from core.validation.transition_checks import transition_config
 from core.objectives.preference_checks import validate_preferences
@@ -131,8 +131,8 @@ def validate_hard_rules(data, cells, *, prefs=(), source='codes'):
                 if e.group=='ADMIN':
                     if s is not None:
                         n_admin+=1
-                        if not (reqpolicy.enabled and s in reqpolicy.allowed_shifts and s in e.allowed_shifts and not e.is_leader and d.weekday()<5 and (d not in data.holidays or reqpolicy.allow_holiday)):
-                            fail('D_ALLOWED','Ca ADMIN trái chính sách huy động.',i,d,s,expected='ADMIN được bật, ca 2/3 hợp quyền, ngày hợp lệ',actual=c)
+                        if not admin_allowed(e,d,s,data,reqpolicy):
+                            fail('D_ALLOWED','ADMIN không có quyền hỗ trợ tại ngày này hoặc trái chính sách huy động.',i,d,s,expected='Có quyền hỗ trợ theo ngày; ca 2/3 hợp quyền; ngày hợp lệ',actual=c)
                     elif fixed is None:
                         expected='T' if d.weekday()<5 and d not in data.holidays else 'OFF'
                         if c!=expected: fail('D_T','Sai mã T/OFF của ADMIN.',i,d,expected=expected,actual=c)

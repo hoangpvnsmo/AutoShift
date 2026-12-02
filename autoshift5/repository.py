@@ -54,6 +54,9 @@ def load_month(s: Session, month_id: int) -> tuple[MonthData, tuple]:
             # date-effective eligibility still forbids every shift on inactive days.
             envelope.append(replace(e,allowed_shifts=allowed or e.allowed_shifts))
         data=replace(data,employees=tuple(envelope))
+    from .admin_support import attach as attach_admin_support
+    data=attach_admin_support(s,data)
+    rules=data.rules
     expected = demand_requirements(data)
     for v in s.scalars(select(m.Demand).where(m.Demand.month_id == month_id)):
         if expected.get((v.day, v.shift)) != v.count:
