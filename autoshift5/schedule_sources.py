@@ -1,6 +1,6 @@
 """Authoritative read-only schedule selection. No application-service imports."""
 from datetime import date,timedelta
-from sqlalchemy import select
+from sqlalchemy import select,and_,or_
 from sqlalchemy.orm import Session
 from . import models as m
 
@@ -95,12 +95,18 @@ def ledger_versions(s, year, active_month):
         if vid: yield month,vid
 
 
-def metric_context(s,year,kind):
+def metric_context(s,year,kind,*,month=None):
     """Neighbor assignments for weekend hours; never mix operational swaps into V1 metrics."""
     kinds=(kind,) if isinstance(kind,str) else kind
     contexts={key:{} for key in kinds}
-    months=list(s.execute(select(m.PlanningMonth,m.BusinessSchedule).outerjoin(m.BusinessSchedule,
-        m.BusinessSchedule.month_id==m.PlanningMonth.id).where(m.PlanningMonth.year.between(year-1,year+1))))
+    query=select(m.PlanningMonth,m.BusinessSchedule).outerjoin(m.BusinessSchedule,m.BusinessSchedule.month_id==m.PlanningMonth.id)
+    if month is None:query=query.where(m.PlanningMonth.year.between(year-1,year+1))
+    else:
+        from core.data.calendar_utils import month_days
+        days=month_days(year,month)
+        neighbors=(days[0]-timedelta(days=1),days[-1]+timedelta(days=1))
+        query=query.where(or_(*(and_(m.PlanningMonth.year==d.year,m.PlanningMonth.month==d.month) for d in neighbors)))
+    months=list(s.execute(query))
     ids=[vid for month,row in months for vid in (month.baseline_version_id,row.v1_id if row else None)]
     loaded=version_frames(s,ids)
     for key,known in contexts.items():

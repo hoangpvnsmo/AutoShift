@@ -20,6 +20,17 @@ from autoshift5.domain import deserialize,serialize
 
 
 class ReadViewTests(DBCase):
+    def test_monthly_weekend_metrics_keep_imported_history_without_previous_plan(self):
+        from datetime import timedelta
+        data,codes=fixture(2028,10)  # Sunday 1 October; Saturday is in September.
+        known={**data.previous,**codes};sundays=[date(2028,10,d) for d in (1,8,15,22,29)]
+        actual=b.metrics(data,codes,{})
+        for e in data.employees:
+            expected=sum(known[e.id,sun-timedelta(days=1)]=='OFF' and known[e.id,sun]=='OFF'
+                and known[e.id,sun+timedelta(days=1)]!='1' for sun in sundays)
+            self.assertEqual(actual[e.id]['full_weekends'],expected)
+            self.assertEqual(actual[e.id]['full_weekends_pending'],0)
+
     def test_annual_comparison_does_not_group_partial_shift_participation_with_full_month(self):
         from dataclasses import replace
         data,codes=fixture()

@@ -98,7 +98,7 @@ def register(app: FastAPI, service):
             base['validation_scope']='CURRENT_OPERATIONAL_POLICY' if kind=='V2' else 'SNAPSHOT'
             from core.data.effective_staff import calendar_states
             base['effective_staff']=calendar_states(data)
-            context=b.metric_context(s,data.year,'V2' if kind=='V2' else ('V0' if kind=='V0' else 'APPROVED'))
+            context=b.metric_context(s,data.year,'V2' if kind=='V2' else ('V0' if kind=='V0' else 'APPROVED'),month=data.month)
             stats=b.metrics(data,codes,context)
             if include_year:
                 from .overtime import annual_report

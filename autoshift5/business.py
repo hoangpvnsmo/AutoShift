@@ -228,7 +228,7 @@ def metrics(data,codes,context=None):
         count=Counter(codes.get((e.id,d)) for d in days)
         work=sum(data.rules['work_credit'].get(c,0)*n for c,n in count.items())
         target=standard_credit(data) if e.target_credit is None else e.target_credit
-        known={**(data.previous if context is None else context),**codes}
+        known={**data.previous,**(context or {}),**codes}
         cell=lambda d:known.get((e.id,d))
         full=pending=0
         for sat,sun,pairs,required in weekend_records(data,known):
