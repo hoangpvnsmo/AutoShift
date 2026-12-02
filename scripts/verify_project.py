@@ -38,6 +38,7 @@ def main():
         built=run('build',[args.node,'node_modules/vite/bin/vite.js','build'],cwd=ROOT/'frontend')
     run('architecture',[sys.executable,'-X','utf8','scripts/audit_project.py','--output',str(args.output/'architecture.json')])
     run('fresh-schema',[sys.executable,'-X','utf8','-m','autoshift5','--db',str(args.output/'fresh.db'),'init'])
+    run('database-integrity',[sys.executable,'-X','utf8','scripts/check_database.py','--db',str(args.output/'fresh.db'),'--output',str(args.output/'integrity.json')])
     if not args.skip_e2e and built:
         # Build must finish BEFORE app creation: StaticFiles mounting depends on
         # assets existing, so concurrent Vite build/startup can produce a blank UI.
@@ -80,6 +81,8 @@ def main():
                 try:server.wait(timeout=10)
                 except subprocess.TimeoutExpired:server.kill();server.wait()
                 server_log.close()
+            run('integrity-'+name,[sys.executable,'-X','utf8','scripts/check_database.py','--db',str(database),
+                '--output',str(args.output/('integrity-'+name+'.json'))])
     (args.output/'results.json').write_text(json.dumps(results,ensure_ascii=False,indent=2),encoding='utf-8',newline='\n')
     print(json.dumps({status:sum(x['status']==status for x in results) for status in ('PASS','FAIL','BLOCKED')}),flush=True)
     return any(x['status']!='PASS' for x in results)
