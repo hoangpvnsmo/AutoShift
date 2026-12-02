@@ -48,7 +48,7 @@ class YearMetrics:
         self.day_frame={d:j for j,f in enumerate(frames) for d in month_days(f.data.year,f.data.month)}
         self.days=sorted(self.day_frame)
         self.people={e.id:e for f in frames for e in f.data.employees}
-        self.ids=sorted({e.id for f in frames for e in f.data.employees if e.group=='SHIFT'})
+        self.ids=sorted({e.id for f in frames for e in f.data.employees if any(employee_on(f.data,e,d).group=='SHIFT' for d in month_days(f.data.year,f.data.month))})
         self.person={(e.id,j):e for j,f in enumerate(frames) for e in f.data.employees}
         self.requests={k:c for f in frames for k,c in request_map(f.data).items()}
         self.weights={'total_shifts':defaultdict(int),'weekend_shifts':defaultdict(int),'full_weekends':defaultdict(int)}
@@ -58,15 +58,15 @@ class YearMetrics:
             data=f.data;days=month_days(data.year,data.month);req=request_map(data)
             standard=standard_credit(data)
             for e in data.employees:
-                if e.group!='SHIFT':continue
+                if e.id not in self.ids:continue
                 ratio=Fraction(target_credit(data,e),standard) if standard else Fraction(1)
                 eligible=[d for d in days if employee_on(data,e,d).group=='SHIFT' and req.get((e.id,d)) not in ('OFF','CT','DT','BKD')]
                 self.weights['total_shifts'][e.id]+=round(1000*len(eligible)*ratio)
                 self.weights['weekend_shifts'][e.id]+=round(1000*sum(d.weekday()>=5 for d in eligible)*ratio)
             for sat,sun,pairs,required in weekend_records(data,known):
                 for e in data.employees:
-                    if e.group!='SHIFT':continue
-                    if any(employee_on(data,e,d).group!='SHIFT' for d in (sat,sun)):continue
+                    if e.id not in self.ids:continue
+                    if any(not self.is_shift(e.id,d,j) for d in (sat,sun)):continue
                     i=e.id
                     if not all((i,d) in known for d in required):
                         self.pending.append(dict(employee_id=i,saturday=str(sat),sunday=str(sun)));continue
@@ -85,6 +85,10 @@ class YearMetrics:
             for i,w in self.weights['full_weekends'].items() if w),default=0)
         self.full_floor=sum(self.full(j,self.original) for j in range(len(self.events)))
 
+    def is_shift(self,i,day,fallback):
+        j=self.day_frame.get(day,fallback);person=self.person.get((i,j))
+        return bool(person and employee_on(self.frames[j].data,person,day).group=='SHIFT')
+
     def full(self,index,codes,overlay=None):
         overlay=overlay or {};i,sat,sun,pairs=self.events[index]
         def cell(day):return overlay.get((i,day),codes.get((i,day),self.extra.get((i,day))))
@@ -99,10 +103,13 @@ class YearMetrics:
                 values=[codes[e.id,d] for d in days]
                 work=sum(data.rules['work_credit'][c] for c in values);monthly[e.id,j]=work
                 if e.group=='SHIFT':
-                    row=rows[e.id];row['work']+=work;row['total_shifts']+=sum(c in SHIFT for c in values)
-                    row['weekend_shifts']+=sum(codes[e.id,d] in SHIFT for d in days if d.weekday()>=5)
                     excess+=max(0,work-target_credit(data,e))
-                else:admin+=sum(c in SHIFT for c in values)
+                active=[d for d in days if employee_on(data,e,d).group=='SHIFT']
+                if e.id in rows:
+                    row=rows[e.id];row['work']+=sum(data.rules['work_credit'][codes[e.id,d]] for d in active)
+                    row['total_shifts']+=sum(codes[e.id,d] in SHIFT for d in active)
+                    row['weekend_shifts']+=sum(codes[e.id,d] in SHIFT for d in active if d.weekday()>=5)
+                admin+=sum(codes[e.id,d] in SHIFT for d in days if employee_on(data,e,d).group=='ADMIN')
         full=[self.full(j,codes) for j in range(len(self.events))]
         for (i,*_),value in zip(self.events,full):rows[i]['full_weekends']+=value
         if self.converted.enabled:

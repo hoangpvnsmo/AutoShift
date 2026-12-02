@@ -10,7 +10,7 @@ from core.validation.credit_checks import check_staffing, target_credit
 from core.validation.sequence_checks import check_sequences
 from core.validation.transition_checks import check_transitions
 from .cascade import CascadeResult, inspect_candidate
-from .cascade_model import previous_with
+from .cascade_model import previous_with,physical_previous
 from .domain import numeric
 from .validation import frozen_cell, shift_start, validate_month
 from .year_metrics import YearMetrics, SHIFT, ONE
@@ -28,7 +28,7 @@ class ExchangeSearch:
                 and (options.allowed_until is None or d<=options.allowed_until)}
             if f.status in ('ACTUAL','PUBLISHED'):continue
             for e in f.data.employees:
-                if e.group!='SHIFT':continue
+                if e.id not in context.ids:continue
                 for d in days:
                     if employee_on(f.data,e,d).group!='SHIFT':continue
                     k=e.id,d
@@ -46,7 +46,7 @@ class ExchangeSearch:
             if ca not in SHIFT|{'OFF'} or cb not in SHIFT|{'OFF'}:return {}
             frame=self.context.frames[self.context.day_frame[day]]
             for k,c in ((a,cb),(b,ca)):
-                person=self.context.person[k[0],self.context.day_frame[day]]
+                person=employee_on(frame.data,self.context.person[k[0],self.context.day_frame[day]],day)
                 if (c in SHIFT and (int(c) not in person.allowed_shifts or shift_start(frame.data,day,c)<=self.options.as_of)):
                     return {}
                 if k in self.context.requests and c!=self.context.requests[k]:return {}
@@ -70,6 +70,7 @@ class ExchangeSearch:
         if self.options.max_changes is not None and changed>self.options.max_changes:return None
         excess=self.resource[0]
         for i,j in affected_months:
+            if ctx.person[i,j].group!='SHIFT':continue
             target=target_credit(ctx.frames[j].data,ctx.person[i,j])
             excess+=max(0,monthly[i,j]-target)-max(0,self.monthly[i,j]-target)
         resource=excess,self.resource[1]
@@ -88,8 +89,11 @@ class ExchangeSearch:
         month_ids={ctx.day_frame[d] for i,d in changes}
         month_ids|={j+1 for j in list(month_ids) if j+1<len(ctx.frames)}
         ids={i for i,d in changes}
+        physical={k:c for f in ctx.frames for k,c in (f.hard_baseline or {}).items()}
         for j in sorted(month_ids):
-            f=ctx.frames[j];data=previous_with(f.data,proposed);days=month_days(data.year,data.month)
+            f=ctx.frames[j]
+            if f.hard_baseline:continue
+            data=physical_previous(f.data,proposed,physical);days=month_days(data.year,data.month)
             assignment={(e.id,d):int(proposed[e.id,d]) if proposed[e.id,d] in SHIFT else 0 for e in data.employees for d in days}
             if check_staffing(data,days,assignment):return False
             part=replace(data,employees=tuple(e for e in data.employees if e.id in ids))
@@ -98,7 +102,7 @@ class ExchangeSearch:
                 try:validate_month(data,{k:proposed[k] for k in assignment},f.prefs,f.work_policy)
                 except ValueError:return False
         if ctx.frontier and len(ctx.frames)-1 in month_ids:
-            right=ctx.frontier;data=previous_with(right.fixed_data or right.data,proposed)
+            right=ctx.frontier;data=physical_previous(right.fixed_data or right.data,proposed,physical)
             try:validate_month(data,right.baseline,right.fixed_prefs,right.fixed_policy)
             except ValueError:return False
         return True

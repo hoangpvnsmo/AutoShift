@@ -249,7 +249,7 @@ def confirm(service,plan_id,job_id,payload):
             lifecycle(s,month.id)
             # Apply only the captured future inputs. Past roles/snapshots remain immutable.
             old_profile=require(s,m.RuleProfile,month.rule_profile_id)
-            profile=m.RuleProfile(name='REPLAN '+job.id+' '+str(month.id),revision=1,rules={k:v for k,v in entry['data'].rules.items() if k not in ('overtime','admin_support_permissions')},work_policy=f.work_policy)
+            profile=m.RuleProfile(name='REPLAN '+job.id+' '+str(month.id),revision=1,rules={k:v for k,v in entry['data'].rules.items() if k not in ('overtime','admin_support_permissions','dated_shift_permissions')},work_policy=f.work_policy)
             s.add(profile);s.flush();month.rule_profile_id=profile.id
             for pos,e in enumerate(entry['data'].employees):
                 setting=s.get(m.MonthlySetting,(month.id,e.id))

@@ -5,6 +5,7 @@ import sqlite3
 from sqlalchemy import create_engine, event, select, update
 from sqlalchemy.orm import sessionmaker
 from .models import Base, State, WorkCode, ShiftType, AuditLog
+from core.data.work_codes import WORK_CREDIT
 from .domain import CODES, Conflict, canonical
 from .db_guards import install_guards
 
@@ -39,8 +40,9 @@ def initialize(engine):
         if s.get(State, 1) is None:
             s.add(State(id=1, revision=1))
         for c in CODES:
-            if s.get(WorkCode, c) is None:
-                s.add(WorkCode(code=c, credit=int(c not in ('OFF', 'BKD'))))
+            row=s.get(WorkCode,c)
+            if row is None:s.add(WorkCode(code=c,credit=WORK_CREDIT[c]))
+            elif row.credit!=WORK_CREDIT[c]:raise ValueError('work_codes khác quy đổi công đã thống nhất: '+c)
         s.flush()
         for c, name in [('1', 'Ca đêm'), ('2', 'Ca sáng'), ('3', 'Ca chiều')]:
             if s.get(ShiftType, c) is None:

@@ -40,7 +40,10 @@ def config_result(data, prefs):
             require(isinstance(e.allowed_shifts,(tuple,list)) and all(type(s) is int and s in (1,2,3) for s in e.allowed_shifts) and len(set(e.allowed_shifts))==len(e.allowed_shifts), f'ID {e.id}: quyền ca sai')
             require(e.target_credit is None or integer(e.target_credit,0), f'ID {e.id}: công chuẩn sai')
             require(e.group!='SHIFT' or bool(e.allowed_shifts), f'ID {e.id}: SHIFT cần quyền ca')
-            require(e.group!='ADMIN' or (not e.is_leader and 1 not in e.allowed_shifts), f'ID {e.id}: ADMIN không làm phụ trách/ca 1')
+            for day in month_days(data.year,data.month):
+                state=employee_on(data,e,day)
+                require(state.group in ('SHIFT','ADMIN','INACTIVE'),f'ID {e.id}: nhóm hiệu lực sai')
+                require(state.group!='ADMIN' or (not state.is_leader and 1 not in state.allowed_shifts), f'ID {e.id}: ADMIN không làm phụ trách/ca 1')
         require(any(e.group=='SHIFT' for e in data.employees),'Cần ít nhất một SHIFT')
     def calendar():
         days=set(month_days(data.year,data.month))

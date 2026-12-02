@@ -41,3 +41,11 @@ Giữ `input_state.revision` làm CAS cho biểu mẫu/ghi đồng thời. Snaps
 Ngoại lệ có chủ đích: tháng láng giềng mới xuất hiện sau khi chạy chưa từng là đầu vào; trước lưu/duyệt phải kiểm tra biên hiện tại trong transaction ghi. Tháng láng giềng đã tồn tại mà thay đổi vẫn làm kết quả cũ hết hiệu lực. V2 xa phạm vi không tham gia ledger công bằng năm. Mọi thành viên của gói năm/liên kết được kiểm tra trước khi đổi con trỏ.
 
 Kiểm thử REPLAN cũ chỉ tăng bộ đếm được cập nhật phần thiết lập để thay đổi ngày lễ của kế hoạch thật rồi tăng revision; giữ nguyên toàn bộ assertion từ chối và không tạo revision chính thức. Kiểm thử mới riêng xác nhận thay đổi khác năm được phép và stale CAS vẫn bị chặn. Đây là thay đổi mô hình hiệu lực được yêu cầu, không nới điều kiện nghiệm hoặc assertion.
+
+## Giai đoạn 4: trạng thái theo ngày và biên vật lý
+
+Quyền quan hệ có hiệu lực một phần tháng được loader tổng hợp thành `dated_shift_permissions` trong input/snapshot, không lưu thành cấu hình độc lập ở RuleProfile. `employee_on` áp quyền này rồi áp `staff_changes` đúng thứ tự ưu tiên sẵn có; trả cả trạng thái hoạt động và quyền hỗ trợ. Quyền mặc định ADMIN chưa khai báo vẫn là `true`. Bộ mã công cơ bản có một định nghĩa dùng chung; bảng `work_codes` là danh mục FK đối chiếu, JSON snapshot giữ cấu hình lịch sử.
+
+Bộ đếm và biểu thức CP cân năm tính ca SHIFT/ADMIN theo ngày hiệu lực. Mức phơi nhiễm tính theo ngày tham gia và công chuẩn, không so người trực một phần năm bằng số ca thô. Giữ nguyên công cơ bản, công chuẩn, công vượt tháng và spread theo nhóm định danh tháng của Stage 3: cách chia quota tháng khi đổi nhóm giữa tháng chưa có quy định riêng nên không tự chia tỷ lệ. Các tầng objective, thuật toán Exchange/CP/LNS/ALNS và quota REPAIR không thay đổi.
+
+Cân năm bảo vệ V1 đã chốt ngay cả khi thêm giờ tắt. V1 là ledger bất biến; chỉ đuôi hard rules lấy V2, ngày thứ sáu cho cửa sổ chất lượng vẫn lấy V1. Linked CP và Validator thực hiện độc lập việc này. Các tháng đã chốt không bị kiểm tra lại bằng input đang sửa để rồi tự động thay lịch cũ.

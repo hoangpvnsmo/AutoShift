@@ -6,7 +6,7 @@ from . import models as m
 from .domain import serialize,deserialize,digest,Conflict
 from .db import revision
 from .input_data import load_month,attach_overtime,current_overtime_policy
-from .schedule_sources import require,boundary_codes
+from .schedule_sources import require,boundary_codes,operational_codes
 from .provenance import application_sources
 
 
@@ -39,6 +39,8 @@ def capture(s,month_ids,*,include_year=False,frozen_months=(),prepared=None):
         components['month:'+str(mid)]=digest(dict(data=_hash_data(data,prefs,policy),locks=locks,
             baseline=month.baseline_version_id,current=month.current_version_id,
             approved_v1=row.v1_id if row and row.approved_at else None))
+        if mid in frozen:
+            components['physical:'+str(mid)]=digest([[i,str(d),c] for (i,d),c in sorted(operational_codes(s,mid).items())])
         days=month_days(month.year,month.month)
         for day in (days[0]-timedelta(days=1),days[-1]+timedelta(days=1)):
             other=s.scalar(select(m.PlanningMonth).where(m.PlanningMonth.year==day.year,m.PlanningMonth.month==day.month))
@@ -68,7 +70,7 @@ def for_snapshot(s,mid,context):
     year=mode in ('ANNUAL','BALANCE','REPLAN') or mode=='REPAIR' and options.get('repair_balance',True)
     year=bool(year or mode=='FRESH' and current_overtime_policy(s)['enabled'])
     row=s.get(m.BusinessSchedule,mid)
-    frozen=[mid] if mode=='BALANCE' and current_overtime_policy(s)['enabled'] and row and row.approved_at else []
+    frozen=[mid] if mode=='BALANCE' and row and row.approved_at else []
     return capture(s,[mid],include_year=year,frozen_months=frozen)
 
 

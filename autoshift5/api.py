@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from . import models as m
 from . import schemas as dto
 from .db import make_engine, initialize, DEFAULT_DB, ROOT, revision, bump, audit
-from .domain import Conflict, Unsupported, canonical, deserialize, now
+from .domain import Conflict, Unsupported, canonical, deserialize, now,history_gaps
 from .services import Service
 from .serialization import row_dict
 from .repository import require, load_month, codes_for, validation_for

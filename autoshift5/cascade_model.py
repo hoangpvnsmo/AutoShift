@@ -60,6 +60,16 @@ def previous_with(data,codes):
     return replace(data,previous=prev)
 
 
+def physical_previous(data,codes,hard_codes):
+    """V1 remains quality history; only the hard-rule tail comes from V2."""
+    data=previous_with(data,codes);prev=dict(data.previous)
+    first=month_days(data.year,data.month)[0]
+    n=max(*sequence_limits(data),transition_config(data).lookback)
+    for key in prev:
+        if 0<(first-key[1]).days<=n and key in hard_codes:prev[key]=hard_codes[key]
+    return replace(data,previous=prev)
+
+
 class LinkedModel:
     def __init__(self,frames,right,options,*,root_fresh=False,direct_ids=(),quality=True,repair_terms=True):
         self.frames,self.right,self.options=frames,right,options
@@ -67,6 +77,7 @@ class LinkedModel:
         self.model=cp_model.CpModel()
         self.contexts=[];self.credits=[];self.values={};self.x={};self.worked={};self._eq={}
         all_baseline={k:c for f in frames for k,c in f.baseline.items()}
+        self.hard_codes={k:c for f in frames for k,c in (f.hard_baseline or {}).items()}
         self.data=[previous_with(f.data,all_baseline) for f in frames]
         hours=[transition_config(d).intervals for d in self.data]
         if right:hours.append(transition_config(right.fixed_data or right.data).intervals)
@@ -92,7 +103,7 @@ class LinkedModel:
             fixed=sum(c in ('CT','DT') for (i,d),c in request_map(data).items() if i in shift_ids)
             capacity=sum(target_credit(data,e) for e in data.employees if e.id in shift_ids)
             self.model.add(credit.shift_excess+credit.admin_total>=sum(demand.values())+fixed-capacity)
-            self._sequences(data,ctx.days)
+            if not frame.hard_baseline:self._sequences(data,ctx.days)
             for key,var in ((k,self.values[k]) for k in ctx.worked):
                 if key in frame.baseline and (frame.status=='ACTUAL' or frozen_cell(data,key,frame.baseline,options.as_of,
                         set(frame.locks),set(ctx.days) if frame is not frames[0] else self.root_allowed(ctx.days))):
@@ -159,17 +170,24 @@ class LinkedModel:
 
     def _sequences(self,data,days):
         m=self.model;night,work=sequence_limits(data);cfg=transition_config(data)
+        first=month_days(data.year,data.month)[0]
+        def eq(i,d,c):
+            if d<first and (i,d) in self.hard_codes:return int(self.hard_codes[i,d]==c)
+            return self.eq(i,d,c,data)
+        def worked(i,d):
+            if d<first and (i,d) in self.hard_codes:return int(self.hard_codes[i,d] in ('1','2','3'))
+            return self.work(i,d,data)
         pairs={k:forbidden_pairs(cfg,k) for k in range(1,cfg.lookback+1)}
         for d in days:
             for s in (1,2,3):
-                carry=[self.both([self.eq(e.id,d,str(s),data),self.work(e.id,d-ONE,data)],f'linked_carry_{e.id}_{d}_{s}') for e in data.employees]
+                carry=[self.both([eq(e.id,d,str(s)),worked(e.id,d-ONE)],f'linked_carry_{e.id}_{d}_{s}') for e in data.employees]
                 m.add(sum(carry)>=data.rules['min_previous_day_staff'])
             for e in data.employees:
                 i=e.id
-                m.add(sum(self.eq(i,d-k*ONE,'1',data) for k in range(night+1))<=night)
-                m.add(sum(self.work(i,d-k*ONE,data) for k in range(work+1))<=work)
+                m.add(sum(eq(i,d-k*ONE,'1') for k in range(night+1))<=night)
+                m.add(sum(worked(i,d-k*ONE) for k in range(work+1))<=work)
                 for k,forbidden in pairs.items():
-                    for a,b in forbidden:m.add(self.eq(i,d-k*ONE,str(a),data)+self.eq(i,d,str(b),data)<=1)
+                    for a,b in forbidden:m.add(eq(i,d-k*ONE,str(a))+eq(i,d,str(b))<=1)
 
     def _quality(self,ctx,data,credit,prefs):
         balance=add_shift_balance(ctx,data);night=add_night_balance(ctx,data,balance.counts)

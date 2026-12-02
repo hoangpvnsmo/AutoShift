@@ -38,7 +38,7 @@ def execute_cascade(engine,job_id):
                     annual=codes_for(s,month.baseline_version_id) if month.baseline_version_id else None,
                     work_policy=snap.work_policy,fixed_data=fd,fixed_prefs=fp,
                     fixed_policy=fixed.work_policy if fixed else None,snapshot_id=sid)
-                if mode=='BALANCE' and overtime_enabled(data):
+                if mode=='BALANCE':
                     f.baseline=codes_for(s,ctx.get('baseline') or vid)
                     f.hard_baseline={(i,date.fromisoformat(d)):c for i,d,c in ctx.get('hard_baseline',[])} or None
                 if ctx.get('frontier'):frontier=f

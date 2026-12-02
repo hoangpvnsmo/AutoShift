@@ -5,7 +5,7 @@ from threading import Event, Thread
 from ortools.sat.python import cp_model
 from core.data.calendar_utils import month_days
 from validator.quality import score_vector
-from .cascade_model import LinkedModel, previous_with
+from .cascade_model import LinkedModel, previous_with,physical_previous
 from .domain import CODES, CODE_ID, changed_cells
 from .validation import validate_month, validate_repair, short_events, boundary_report
 
@@ -24,10 +24,11 @@ def inspect_candidate(frames, right, flat, options, *, root_fresh=False, direct_
     """Independent full-code checks, including the fixed right frontier."""
     old = {k:c for f in reversed(frames) for k,c in f.data.previous.items()}
     old.update({k:c for f in frames for k,c in f.baseline.items()})
+    physical={k:c for f in frames for k,c in (f.hard_baseline or {}).items()}
     entries=[];boundaries=[];people=set();changed_months=0
     vector=[0,0,0,[0,0],0,0,0,[]]
     for j,f in enumerate(frames):
-        data=previous_with(f.data,flat)
+        data=f.data if f.hard_baseline else physical_previous(f.data,flat,physical)
         codes={k:flat[k] for k in flat if k[1].year==data.year and k[1].month==data.month}
         allowed={d for d in month_days(data.year,data.month) if j or (
             (options.allowed_from is None or d>=options.allowed_from) and
@@ -54,9 +55,10 @@ def inspect_candidate(frames, right, flat, options, *, root_fresh=False, direct_
             changed_months+=int(bool(v[0]))
         q=[list(row) for row in score_vector(report)];vector[7].append(q)
         entry=dict(frame=f,data=data,codes=codes,report=report,metrics=metrics,quality=q)
-        if entries:
+        if entries and not f.hard_baseline:
             last=entries[-1]
-            b=boundary_report(last['data'],last['codes'],data,codes,prefs=f.prefs,work_policy=f.work_policy)
+            left=last['frame'].hard_baseline or last['codes']
+            b=boundary_report(last['data'],left,data,codes,prefs=f.prefs,work_policy=f.work_policy)
             if b['errors']:raise ValueError('Validator từ chối biên trong gói sửa liên kết.')
             boundaries.append(b)
         entries.append(entry)
@@ -64,7 +66,7 @@ def inspect_candidate(frames, right, flat, options, *, root_fresh=False, direct_
     if options.max_changes is not None and vector[0]>options.max_changes:raise ValueError('Vượt tổng số ô cho phép đổi.')
     if right:
         last=entries[-1]
-        b=boundary_report(last['data'],last['codes'],right.fixed_data or right.data,right.baseline,
+        b=boundary_report(last['data'],last['frame'].hard_baseline or last['codes'],right.fixed_data or right.data,right.hard_baseline or right.baseline,
             prefs=right.fixed_prefs,work_policy=right.fixed_policy)
         if b['errors']:raise ValueError('Validator từ chối biên với tháng kế tiếp đang giữ nguyên.')
         boundaries.append(b)

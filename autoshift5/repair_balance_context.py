@@ -14,13 +14,14 @@ def month_record(data,codes,month_id=None,version_id=None):
     days=month_days(data.year,data.month);requests=request_map(data);standard=standard_credit(data)
     people=[]
     for e in data.employees:
-        if e.group!='SHIFT':continue
-        counts=Counter(codes[e.id,d] for d in days)
         active=[d for d in days if employee_on(data,e,d).group=='SHIFT']
+        if not active:continue
+        counts=Counter(codes[e.id,d] for d in active)
         eligible=sum(requests.get((e.id,d)) not in ('OFF','CT','DT','BKD') for d in active)
         weight=round(1000*eligible*(Fraction(target_credit(data,e),standard) if standard else 1))
+        night_eligible=any(1 in employee_on(data,e,d).allowed_shifts for d in active)
         people.append(dict(id=e.id,name=e.name,shifts=sum(counts[c] for c in ('1','2','3')),night=counts['1'],
-            weight=weight,night_weight=weight if 1 in e.allowed_shifts else 0,night_eligible=1 in e.allowed_shifts,
+            weight=weight,night_weight=weight if night_eligible else 0,night_eligible=night_eligible,
             work_weight=Fraction(len(active)*target_credit(data,e),standard or 1).__str__(),
             converted=sum(cell_minutes(data,codes[e.id,d]) for d in active),fixed_minutes=sum(requests.get((e.id,d)) in ('CT','DT') for d in active)*policy(data)['minutes_per_credit']))
     return dict(year=data.year,month=data.month,month_id=month_id,version_id=version_id,days=len(days),employees=people,

@@ -32,11 +32,11 @@ def enqueue_balance(service,payload):
                 locks=locks,cascade_job_id=job_id,frontier=month is frontier,options=payload.model_dump(mode='json'))
             from .overtime import current_policy,attach
             from .repository import codes_for
-            if current_policy(s)['enabled'] and month is not frontier:
+            if month is not frontier:
                 from .schedule_sources import current_recovery as reopened
                 if reopened(s,month.id):raise Conflict('Hoàn tất V1 đang mở lại trước khi cân năm.')
                 row=s.get(m.BusinessSchedule,month.id)
-                context['baseline']=row.v1_id if row and row.approved_at else month.baseline_version_id
+                context['baseline']=row.v1_id if row and row.approved_at else (month.baseline_version_id if current_policy(s)['enabled'] else month.current_version_id)
                 if not context['baseline']:raise Conflict('Thiếu V0 hiện hành cho phần kế hoạch năm.')
                 if row and row.approved_at:
                     from .domain import deserialize

@@ -5,9 +5,9 @@ from hashlib import sha256
 import json
 from core.data.models import Employee, MonthData, Request
 from core.data.calendar_utils import month_days
+from core.data.work_codes import CODES
 from core.objectives.preference_checks import Preference
 
-CODES = ('1', '2', '3', 'OFF', 'CT', 'DT', 'BKD', 'T')
 CODE_ID = {c: j + 1 for j, c in enumerate(CODES)}
 LOCAL_TZ = timezone(timedelta(hours=7))
 

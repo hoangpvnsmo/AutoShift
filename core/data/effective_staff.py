@@ -1,14 +1,27 @@
 """Date-effective roles recorded inside the existing immutable rules snapshot."""
-from dataclasses import replace
+from dataclasses import dataclass,replace
+from .models import Employee
+
+
+@dataclass(frozen=True)
+class EffectiveEmployee(Employee):
+    active: bool = True
+    support_allowed: bool = True
 
 
 def employee_on(data, employee, day):
+    # Relational grants are compiled by the loader, never edited as a second
+    # configuration. Existing explicit staff_changes keep their precedence.
+    grants=data.rules.get('dated_shift_permissions',{}).get(str(employee.id))
+    if grants is not None:
+        employee=replace(employee,allowed_shifts=tuple(sorted({r['shift'] for r in grants if r['from']<=str(day)<=r['until']})))
     rows = data.rules.get('staff_changes', {}).get(str(employee.id), [])
     for row in rows:
         if row['from'] <= str(day):
             employee = replace(employee, group=row['group'], is_leader=row['is_leader'],
                                allowed_shifts=tuple(row['allowed_shifts']))
-    return employee
+    return EffectiveEmployee(employee.id,employee.name,employee.group,employee.is_leader,
+        employee.allowed_shifts,employee.target_credit,employee.group!='INACTIVE',admin_support_allowed(data,employee.id,day))
 
 
 def shift_days(data, employee, days):

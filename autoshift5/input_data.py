@@ -65,10 +65,12 @@ def load_month(s: Session, month_id: int) -> tuple[MonthData, tuple]:
     perms = s.scalars(select(m.Permission).where(m.Permission.valid_from <= last,
                         (m.Permission.valid_until.is_(None)) | (m.Permission.valid_until >= first))).all()
     people = []
+    dated={}
     for e in settings:
         ep = [p for p in perms if p.employee_id == e.employee_id]
         if any(p.valid_from > first or (p.valid_until and p.valid_until < last) for p in ep):
-            raise ValueError('Core tháng chưa hỗ trợ thay quyền ca giữa tháng; chia kỳ hoặc dùng cấu hình tháng đầy đủ.')
+            dated[str(e.employee_id)]=[dict(shift=p.shift,**{'from':str(max(first,p.valid_from)),
+                'until':str(min(last,p.valid_until or last))}) for p in ep]
         allowed = tuple(sorted({p.shift for p in ep}))
         people.append(DomainEmployee(e.employee_id, e.name, e.group, e.is_leader, allowed, e.target_credit))
     ids = {e.id for e in people}
@@ -78,6 +80,8 @@ def load_month(s: Session, month_id: int) -> tuple[MonthData, tuple]:
     holidays = frozenset(s.scalars(select(m.Holiday.day).where(m.Holiday.month_id == month_id)))
     previous = {(p.employee_id, p.day): p.code for p in s.scalars(select(m.HistoricalAssignment).where(m.HistoricalAssignment.month_id == month_id))}
     rules = deepcopy(require(s, m.RuleProfile, month.rule_profile_id).rules)
+    rules.pop('dated_shift_permissions',None)
+    if dated:rules['dated_shift_permissions']=dated
     data = MonthData(month.year, month.month, holidays, tuple(people), req, previous, rules)
     if rules.get('staff_changes'):
         envelope=[]
