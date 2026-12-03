@@ -8,7 +8,8 @@ from autoshift5 import models as m,business as b
 from autoshift5 import overtime as ot
 from autoshift5.schemas import Revision,JobInput
 from autoshift5.worker import execute
-from autoshift5.repository import snapshot,save_version,codes_for
+from autoshift5.repository import snapshot, codes_for
+from autoshift5.version_service import save_version
 from autoshift5.validation import validate_month
 from autoshift5.cascade_model import CascadeFrame,LinkedModel
 from autoshift5.repair import RepairOptions

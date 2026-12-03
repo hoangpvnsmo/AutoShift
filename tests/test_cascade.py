@@ -118,7 +118,8 @@ class CascadeIntegrationTests(DBCase):
     def test_repair_counts_root_and_future_and_respects_change_limit(self):
         mids,original,req=self.prepare()
         body=dict(revision=req['revision'],mode='REPAIR',month_id=mids[0],baseline_version_id=original[0],
-            request_ids=[r['id'] for r in req['requests']],as_of=ASOF,cascade=True,cascade_months=1,budget=14)
+            request_ids=[r['id'] for r in req['requests']],as_of=ASOF,cascade=True,cascade_months=1,budget=14,
+            repair_balance=False)  # This case asserts the stable R1 solution.
         job=self.service.enqueue(JobInput(**body,max_changes=0));execute(self.engine,job['id'])
         self.assertEqual(self.service.job(job['id'])['status'],'INFEASIBLE')
         job=self.service.enqueue(JobInput(**body));execute(self.engine,job['id']);j=self.service.job(job['id'])
@@ -127,6 +128,27 @@ class CascadeIntegrationTests(DBCase):
         self.assertEqual(j['result']['repair']['changed_cells'],sum(x['changed_cells'] for x in j['result']['month_summaries']))
         self.assertGreater(j['result']['month_summaries'][0]['changed_cells'],0)
         self.assertEqual(j['result']['month_summaries'][1]['changed_cells'],2)
+
+    def test_default_balanced_cascade_preserves_quota_and_improves_ledger_if_using_extra_cells(self):
+        mids,original,req=self.prepare()
+        job=self.service.enqueue(JobInput(revision=req['revision'],mode='REPAIR',month_id=mids[0],baseline_version_id=original[0],
+            request_ids=[r['id'] for r in req['requests']],as_of=ASOF,cascade=True,cascade_months=1,budget=14))
+        self.assertTrue(job['options']['repair_balance'])
+        execute(self.engine,job['id']);result=self.service.job(job['id'])
+        self.assertEqual(result['status'],'SUCCEEDED',result['error'])
+        report=result['result']['repair_balance']
+        self.assertGreater(report['base_changes'],0)
+        self.assertLessEqual(report['selected_changes'],report['change_limit'])
+        self.assertLessEqual(report['change_limit'],report['base_changes']+2)
+        self.assertLessEqual(report['selected_short_rest'],report['base_short_rest'])
+        before=tuple(v for row in report['before'] for v in row['deviation'])
+        after=tuple(v for row in report['after'] for v in row['deviation'])
+        self.assertLessEqual(after,before)
+        if report['selected_changes']>report['base_changes']:self.assertLess(after,before)
+        self.assertEqual(report['selected_changes'],sum(row['changed_cells'] for row in result['result']['month_summaries']))
+        self.assertTrue(all(row['errors']==0 for row in result['result']['boundaries']))
+        with self.service.sessions() as s:
+            self.assertEqual([s.get(m.PlanningMonth,mid).current_version_id for mid in mids],original)
 
     def test_window_expands_through_two_following_months(self):
         mids,original,req=self.prepare()

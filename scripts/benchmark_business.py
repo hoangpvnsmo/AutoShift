@@ -42,7 +42,8 @@ with tempfile.TemporaryDirectory() as temp:
             # The historical version is a fixture; approval is still validated normally.
             for req in s.query(m.Request).all():req.status='CANCELLED'
             s.flush()
-            from autoshift5.repository import snapshot,save_version
+            from autoshift5.repository import snapshot
+            from autoshift5.version_service import save_version
             from autoshift5.validation import validate_month
             snap=snapshot(s,mid)
             row.v1_id=save_version(s,mid,snap,codes,validate_month(data,codes).to_dict(),source='REPAIR').id

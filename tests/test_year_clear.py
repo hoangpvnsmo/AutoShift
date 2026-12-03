@@ -14,7 +14,8 @@ from autoshift5.db import revision
 from autoshift5.domain import Conflict,LOCAL_TZ
 from autoshift5.schemas import YearClearInput,JobInput
 from autoshift5.year_clear import preview_clear,clear_year
-from autoshift5.repository import snapshot,save_version
+from autoshift5.repository import snapshot
+from autoshift5.version_service import save_version
 from autoshift5.validation import validate_month,boundary_report
 from autoshift5.worker import execute
 from autoshift5.annual import confirm_plan
@@ -214,7 +215,10 @@ class ClearYearTests(DBCase):
             for status in ('CANCELLED','REJECTED'):
                 s.add(m.Request(id=str(uuid4()),employee_id=1,day=date(2028,1,1),code='CT',reason='Keep reason',status=status))
             # DRAFT/SUBMITTED/APPROVED are inputs too; clearing never approves them implicitly.
-            active=list(s.scalars(select(m.Request).order_by(m.Request.id).limit(3)))
+            # Only existing active inputs are transitioned. Random UUID ordering
+            # must not select a cancelled duplicate and reactivate it, which
+            # violates the unique active-request constraint before Clear runs.
+            active=list(s.scalars(select(m.Request).where(m.Request.status=='APPLIED').order_by(m.Request.id).limit(3)))
             for r,status in zip(active,('DRAFT','SUBMITTED','APPROVED')):r.status=status
         before=self.rows('requests');self.clear(pid);after=self.rows('requests')
         for a,b in zip(before,after):

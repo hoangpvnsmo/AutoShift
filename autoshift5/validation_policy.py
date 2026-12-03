@@ -5,7 +5,8 @@ from core.data.calendar_utils import month_days
 from . import models as m
 from .db import bump,revision,audit
 from .domain import Conflict,now
-from .repository import load_month,require,codes_for,snapshot,save_version
+from .repository import load_month, require, codes_for, snapshot
+from .version_service import save_version
 from .validation import validate_month
 from validator.quality import score_vector
 

@@ -8,7 +8,8 @@ from sqlalchemy.orm import sessionmaker
 from . import models as m
 from .db import revision, audit
 from .domain import now, deserialize, serialize, Conflict, changed_cells
-from .repository import require, codes_for, snapshot, save_version
+from .repository import require, codes_for, snapshot
+from .version_service import save_version
 from .repair import RepairOptions
 from .cascade_model import CascadeFrame
 from .cascade import solve_cascade
@@ -16,7 +17,7 @@ from core.data.overtime import enabled as overtime_enabled
 
 
 def execute_cascade(engine,job_id):
-    from .worker import Cancelled, NoSolution
+    from .domain import Cancelled, NoSolution
     started=perf_counter();sessions=sessionmaker(engine,expire_on_commit=False)
     try:
         with sessions.begin() as s:
@@ -37,7 +38,7 @@ def execute_cascade(engine,job_id):
                     annual=codes_for(s,month.baseline_version_id) if month.baseline_version_id else None,
                     work_policy=snap.work_policy,fixed_data=fd,fixed_prefs=fp,
                     fixed_policy=fixed.work_policy if fixed else None,snapshot_id=sid)
-                if mode=='BALANCE' and overtime_enabled(data):
+                if mode=='BALANCE':
                     f.baseline=codes_for(s,ctx.get('baseline') or vid)
                     f.hard_baseline={(i,date.fromisoformat(d)):c for i,d,c in ctx.get('hard_baseline',[])} or None
                 if ctx.get('frontier'):frontier=f
@@ -48,7 +49,7 @@ def execute_cascade(engine,job_id):
                     frames.append(f)
                     for rid in ctx['request_ids']:direct.add(require(s,m.Request,rid).employee_id)
                 if ctx.get('frontier'):
-                    from .business import boundary_codes
+                    from .schedule_sources import boundary_codes
                     f.baseline,_=boundary_codes(s,month)
             selected=[require(s,m.Request,rid) for rid in opts.get('request_ids',[])]
             requested_months={(r.day.year,r.day.month) for r in selected}
@@ -98,8 +99,9 @@ def execute_cascade(engine,job_id):
         if not result.entries:raise NoSolution(result.status,'Không tìm được gói sửa hợp lệ; không lưu hoặc đổi lịch áp dụng.')
         with sessions.begin() as s:
             s.execute(update(m.State).where(m.State.id==1).values(revision=m.State.revision))
-            if revision(s)!=rev:raise Conflict('Đầu vào đã thay đổi trong lúc giải; không lưu gói.')
             j=require(s,m.SolverRun,job_id)
+            from .input_dependencies import assert_job_current
+            assert_job_current(s,j)
             if j.cancel_requested or j.status!='RUNNING':raise Cancelled()
             # Check every captured pointer, including the fixed frontier.
             for f in frames+([frontier] if frontier else []):

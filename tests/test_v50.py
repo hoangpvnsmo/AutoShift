@@ -21,7 +21,8 @@ from validator.excel_schedule import read_schedule
 from autoshift5 import models as m
 from autoshift5.db import make_engine, initialize, ROOT, backup, revision, bump
 from autoshift5.domain import serialize, deserialize, changed_cells, history_gaps, LOCAL_TZ, Conflict, Unsupported
-from autoshift5.repository import load_month, snapshot, save_version, codes_for
+from autoshift5.repository import load_month, snapshot, codes_for
+from autoshift5.version_service import save_version
 from autoshift5.importer import import_legacy
 from autoshift5.repair import RepairOptions, repair_schedule
 from autoshift5.validation import validate_repair, validate_month, boundary_report, repair_metrics
@@ -216,7 +217,11 @@ class DatabaseTests(DBCase):
     def test_stale_job_rejected_before_persistence(self):
         _,_,mid=self.seed(fixed=True)
         j=self.service.enqueue(JobInput(revision=1,mode='FRESH',month_id=mid,budget=5))
-        with self.service.sessions.begin() as s:bump(s,1)
+        with self.service.sessions.begin() as s:
+            # Scoped freshness requires a real dependency change, not a bare
+            # workspace CAS increment. Keep the stale/no-partial-save assertions.
+            s.add(m.ScheduleLock(month_id=mid,employee_id=1,day=date(2028,1,1),reason='Changed during solve'))
+            bump(s,1)
         execute(self.engine,j['id'])
         result=self.service.job(j['id']);self.assertEqual(result['status'],'STALE',result['error'])
         with self.service.sessions() as s:self.assertEqual(s.scalar(select(func.count()).select_from(m.ScheduleVersion)),1)

@@ -1,12 +1,12 @@
 """Local overtime management, derived totals and Excel export."""
 from uuid import uuid4
-from datetime import date
+from datetime import date,timedelta
 from sqlalchemy import select
-from fastapi.responses import FileResponse
+from .downloads import directory as download_directory,response as download_response
 from . import overtime as ot,models as m
 from .db import revision,ROOT
 from .repository import require
-from .services import row_dict
+from .serialization import row_dict
 
 
 def register(app,service):
@@ -21,7 +21,7 @@ def register(app,service):
     def entries(year:int|None=None,month:int|None=None,employee_id:int|None=None):
         with service.sessions() as s:
             query=select(m.OvertimeEntry).order_by(m.OvertimeEntry.day.desc(),m.OvertimeEntry.created_at.desc())
-            if year:query=query.where(m.OvertimeEntry.day.between(date(year,month or 1,1),date(year+(month==12 or not month),1 if not month or month==12 else month+1,1)-__import__('datetime').timedelta(days=1)))
+            if year:query=query.where(m.OvertimeEntry.day.between(date(year,month or 1,1),date(year+(month==12 or not month),1 if not month or month==12 else month+1,1)-timedelta(days=1)))
             if employee_id:query=query.where(m.OvertimeEntry.employee_id==employee_id)
             names={e.id:e.name for e in s.scalars(select(m.Employee))}
             rows=[{**row_dict(r),'employee_name':names[r.employee_id]} for r in s.scalars(query)]
@@ -61,5 +61,5 @@ def register(app,service):
         ws.freeze_panes='A2';ws.column_dimensions['D'].width=60
         total=wb.create_sheet('Tong hop');total.append(['ID','Nhân sự','Tháng','Phút đã xác nhận'])
         for r in raw['summary']:total.append([r['employee_id'],r['employee_name'],r['month'],r['minutes']]);total.cell(total.max_row,2).data_type='s'
-        path=ROOT/'artifacts'/'exports'/f'Them_gio_{year}_{uuid4().hex[:8]}.xlsx';path.parent.mkdir(parents=True,exist_ok=True);wb.save(path);wb.close()
-        return FileResponse(path,filename=path.name)
+        path=download_directory()/f'Them_gio_{year}_{uuid4().hex[:8]}.xlsx';wb.save(path);wb.close()
+        return download_response(path)

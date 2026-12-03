@@ -1,6 +1,6 @@
 """Confirmed outside-duty minutes and configurable shift allowances."""
 from alembic import op
-from autoshift5.models import OvertimePolicy,OvertimeEntry,OvertimeRevision
+from migrations.schema import apply_schema
 from autoshift5.db import install_guards
 revision='0007'
 down_revision='0006'
@@ -8,7 +8,7 @@ down_revision='0006'
 
 def upgrade():
     conn=op.get_bind()
-    for cls in (OvertimePolicy,OvertimeEntry,OvertimeRevision):cls.__table__.create(conn,checkfirst=True)
+    apply_schema(conn,'0007')
     install_guards(conn)
 
 

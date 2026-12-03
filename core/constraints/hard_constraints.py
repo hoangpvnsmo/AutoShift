@@ -36,7 +36,7 @@ def add_staffing_constraints(ctx: ScheduleModel, data: MonthData) -> None:
 
 def add_shift_eligibility(ctx: ScheduleModel, data: MonthData) -> None:
     """A06: quyền đi từng loại ca lấy từ Employees."""
-    if not data.rules.get('staff_changes'):
+    if not data.rules.get('staff_changes') and not data.rules.get('dated_shift_permissions'):
         # Preserve the established model order for ordinary monthly jobs.
         for e in data.employees:
             for s in ctx.shifts:

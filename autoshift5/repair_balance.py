@@ -4,14 +4,14 @@ from threading import Event,Thread
 from time import perf_counter
 from ortools.sat.python import cp_model
 from core.data.calendar_utils import month_days
-from core.validation.credit_checks import demand_requirements
+from core.validation.credit_checks import demand_requirements,request_map
 from .domain import CODE_ID,CODES,Unsupported
 from .cascade_model import LinkedModel
 from .cascade import inspect_candidate
 from .repair_balance_context import month_record
 from .year_metrics import normalized,weighted_deviation
 from fractions import Fraction
-from core.data.overtime import enabled,cell_minutes,duty_weights
+from core.data.overtime import enabled,cell_minutes,duty_weights,normalized as normalize_work_weights,policy as overtime_policy
 from core.data.effective_staff import employee_on
 
 
@@ -37,7 +37,7 @@ class Workload:
                     for entry in (r.get('overtime') or {}).get('entries',[]):
                         if entry['id'] not in seen and int(entry['day'][:4])==year:
                             manual[entry['employee_id']]+=entry['minutes'];seen.add(entry['id'])
-                integer_weights=__import__('core.data.overtime',fromlist=['normalized']).normalized(dict(weights))
+                integer_weights=normalize_work_weights(dict(weights))
                 for i in integer_weights:counts[i]+=manual.get(i,0)
                 self.minute_records[year]=(dict(counts),integer_weights,dict(manual),dict(fixed))
                 self.groups.append(dict(label=f'YEAR_CONVERTED_MINUTES_{year}',year=year,month=None,field='converted',counts=dict(counts),weights=integer_weights,
@@ -105,7 +105,7 @@ class Workload:
                 for e in f.data.employees:
                     if e.id not in counts:continue
                     if g['field']=='converted':
-                        req=__import__('core.validation.credit_checks',fromlist=['request_map']).request_map(f.data);p=__import__('core.data.overtime',fromlist=['policy']).policy(f.data)
+                        req=request_map(f.data);p=overtime_policy(f.data)
                         active=[d for d in days if employee_on(f.data,e,d).group=='SHIFT']
                         expr=sum(linked.x[e.id,d,s]*(p['minutes_per_credit']+p['shift_minutes'][str(s)]) for d in active for s in (1,2,3))
                         expr+=sum(req.get((e.id,d)) in ('CT','DT') for d in active)*p['minutes_per_credit']
@@ -150,7 +150,7 @@ def _refine(frames,right,flat,options,context,extra,deadline,emit,cancelled,boun
         base_short_rest=base_metrics['vector'][4],selected_short_rest=base_metrics['vector'][4],
         before=ledger.report(flat),after=ledger.report(flat),layers=[],seconds=0)
     report['converted_enabled']=ledger.converted
-    report['minutes_per_credit']=__import__('core.data.overtime',fromlist=['policy']).policy(frames[0].data)['minutes_per_credit']
+    report['minutes_per_credit']=overtime_policy(frames[0].data)['minutes_per_credit']
     report['original']=ledger.report({k:c for f in frames for k,c in f.baseline.items()})
     report['people']=list({e.id:dict(id=e.id,name=e.name) for f in frames for e in f.data.employees if e.group=='SHIFT'}.values())
     selected=dict(flat);entries,boundaries,metrics=base_entries,base_boundaries,base_metrics

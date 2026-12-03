@@ -1,12 +1,13 @@
 /* Only an isolated test server. No production URL is accepted. */
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const fs=require('fs');
-const base='http://127.0.0.1:8879';
+const {base,verifyFixture}=require('./e2e_environment.cjs');
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined});
  const page=await browser.newPage({viewport:{width:1680,height:1050}}),errors=[];
  page.on('pageerror',e=>errors.push(String(e)));
  try{
+ await verifyFixture(page);
  await page.goto(base+'/annual');
  const panel=page.locator('.replan-panel');
  await panel.getByRole('button',{name:'Khai báo REPLAN',exact:true}).click();
@@ -23,8 +24,11 @@ const base='http://127.0.0.1:8879';
  if(same.length!==1)throw Error('Preview created an official revision');
  await panel.getByRole('button',{name:'Chạy REPLAN',exact:true}).click();
  await panel.getByRole('button',{name:'Xác nhận áp dụng REPLAN',exact:true}).waitFor({timeout:90000});
+ await panel.getByText('Cân bằng từng tháng · nhóm SHIFT',{exact:true}).waitFor();
+ if(!await panel.getByRole('columnheader',{name:'Tăng/giảm so với nền',exact:true}).count())throw Error('Ambiguous REPLAN change column');
  if(await panel.locator('tfoot tr').count()!==9)throw Error('Missing nine business checks');
  if(!await panel.locator('.code-cell.changed').count())throw Error('Changed cells not highlighted');
+ await page.screenshot({path:'artifacts/replan-review.png',fullPage:true});
  const running=await(await page.request.get(base+'/api/annual-plans/1/revisions')).json();
  if(running.length!==1)throw Error('Trial changed the official revision');
  await Promise.all([page.waitForResponse(r=>r.url().includes('/replan/')&&r.url().endsWith('/confirm')&&r.ok()),panel.getByRole('button',{name:'Xác nhận áp dụng REPLAN',exact:true}).click()]);

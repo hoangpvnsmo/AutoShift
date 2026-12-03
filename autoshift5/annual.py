@@ -2,12 +2,13 @@
 from copy import deepcopy
 from dataclasses import replace
 from datetime import date, timedelta
-from sqlalchemy import select, delete
+from sqlalchemy import select, delete, func
+from core.validation.transition_checks import transition_config
 from . import models as m
 from .domain import Conflict, deserialize, history_length, now
 from .db import bump, revision, audit
 from .repository import require, load_month, codes_for
-from .services import row_dict
+from .serialization import row_dict
 from .validation import validate_month, boundary_report, short_events
 from core.data.calendar_utils import month_days, standard_credit
 from core.validation.credit_checks import demand_requirements
@@ -30,6 +31,7 @@ def create_plan(service, payload):
         for j, number in enumerate(numbers):
             rules = deepcopy(data.rules)
             rules.pop('admin_support_permissions',None)
+            rules.pop('dated_shift_permissions',None)
             # Dated exceptions are not carried to different calendar dates.
             rules.setdefault('credit_policy', {})['daily_demand'] = {}
             profile = m.RuleProfile(name=f'Kế hoạch {plan.id} tháng {number}', revision=1, rules=rules)
@@ -68,10 +70,12 @@ def confirm_plan(service, plan_id, version_ids, expected_revision):
         if len(versions)!=len(months) or {v.month_id for v in versions}!={mo.id for mo in months}:
             raise ValueError('Cần đúng một bản nháp cho mọi tháng trong kế hoạch.')
         by_month = {v.month_id:v for v in versions}
+        from .input_dependencies import assert_versions_current
+        assert_versions_current(s,versions,expected_revision)
         checked = []
         for month in months:
             v = by_month[month.id]
-            if v.status!='DRAFT' or v.input_revision!=expected_revision:
+            if v.status!='DRAFT':
                 raise Conflict('Bản nháp không còn cùng revision đầu vào. Chạy lại cả kế hoạch.')
             snap = require(s, m.InputSnapshot, v.snapshot_id)
             data,prefs = deserialize(snap.payload)
@@ -82,6 +86,11 @@ def confirm_plan(service, plan_id, version_ids, expected_revision):
                 if boundary['errors']:
                     raise ValueError('Lỗi biên; không duyệt một phần kế hoạch.')
             checked.append((data,codes,report))
+        for data,codes,_ in (checked[:1]+checked[-1:]):
+            service._check_neighbors(s,data,codes,excluded_month_ids=set(by_month))
+        # Validate every member and external boundary before changing any pointer.
+        for month,(data,codes,report) in zip(months,checked):
+            v=by_month[month.id]
             v.status,v.confirmed_at='PLANNED',now()
             month.current_version_id,month.baseline_version_id=v.id,v.id
             s.execute(delete(m.HistoricalAssignment).where(m.HistoricalAssignment.month_id==month.id))
@@ -114,7 +123,7 @@ def annual_statistics(service, plan_id):
         stamp=now()
         for month in months:
             vid=month.current_version_id
-            month_rows.append({**row_dict(month),'pending_requests':s.scalar(select(__import__('sqlalchemy').func.count()).select_from(m.Request).where(m.Request.day.between(date(month.year,month.month,1),month_days(month.year,month.month)[-1]),m.Request.status=='APPROVED'))})
+            month_rows.append({**row_dict(month),'pending_requests':s.scalar(select(func.count()).select_from(m.Request).where(m.Request.day.between(date(month.year,month.month,1),month_days(month.year,month.month)[-1]),m.Request.status=='APPROVED'))})
             if not vid:
                 continue
             v=require(s,m.ScheduleVersion,vid)
@@ -157,7 +166,7 @@ def annual_statistics(service, plan_id):
                 for d in days:
                     personal.append(dict(employee_id=e.id,day=str(d),code=codes[e.id,d],version_id=vid))
                 from core.objectives.rest_checks import rest_windows
-                cfg=__import__('core.validation.transition_checks',fromlist=['transition_config']).transition_config(data)
+                cfg=transition_config(data)
                 for sat,sun,pairs in rest_windows(data,days).weekends:
                     cell=lambda day: codes.get((e.id,day),data.previous.get((e.id,day)))
                     row['full_weekends']+=int(cell(sat)=='OFF' and cell(sun)=='OFF' and all(cell(d)!=str(k) for d,k in pairs))

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from core.data.calendar_utils import month_days, standard_credit
 from core.data.effective_staff import employee_on
+from core.data.work_codes import WORK_CREDIT
 
 SHIFT_CODES = {'1', '2', '3'}
 NON_SHIFT_CODES = {'OFF', 'CT', 'DT', 'BKD'}
@@ -89,9 +90,8 @@ def target_credit(data,e):
 
 
 def check_work_credit(data):
-    expected = {'1':1,'2':1,'3':1,'CT':1,'DT':1,'BKD':0,'OFF':0,'T':1}
     raw = data.rules['work_credit']
-    if any(type(raw.get(k)) is not int or raw[k] != v for k,v in expected.items()):
+    if any(type(raw.get(k)) is not int or raw[k] != v for k,v in WORK_CREDIT.items()):
         raise ValueError('work_credit khác bộ quy đổi V1 đã thống nhất.')
 
 

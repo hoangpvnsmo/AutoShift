@@ -12,7 +12,7 @@ from . import models as m
 from .schemas import Revision
 from .db import bump,revision,audit
 from .repository import require
-from .services import row_dict
+from .serialization import row_dict
 from .domain import now,Conflict,deserialize
 
 
@@ -34,26 +34,6 @@ class Transition(Revision):
     entry_revision:int
     status:Literal['CONFIRMED','CANCELLED','DRAFT']
     actor:str=Field(default='Nội bộ (chưa xác thực)',min_length=1,max_length=200)
-
-
-def current_policy(s):
-    # Existing workers can finish safely while an additive upgrade is prepared.
-    if not s.connection().exec_driver_sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='overtime_policy'").scalar():return deepcopy(DEFAULT_POLICY)
-    row=s.get(m.OvertimePolicy,1)
-    return deepcopy(row.payload if row else DEFAULT_POLICY)
-
-
-def captured_entries(s,year):
-    rows=s.scalars(select(m.OvertimeEntry).where(m.OvertimeEntry.status=='CONFIRMED',m.OvertimeEntry.day.between(date(year,1,1),date(year,12,31))).order_by(m.OvertimeEntry.id))
-    return [dict(id=r.id,employee_id=r.employee_id,day=str(r.day),minutes=r.minutes,revision=r.revision) for r in rows]
-
-
-def attach(s,data):
-    p=current_policy(s)
-    if not p['enabled']:
-        return replace(data,rules={k:v for k,v in data.rules.items() if k!='overtime'}) if 'overtime' in data.rules else data
-    rules={**data.rules,'overtime':dict(policy=p,entries=captured_entries(s,data.year) if p['enabled'] else [])}
-    return replace(data,rules=rules)
 
 
 def save_policy(service,payload):
@@ -120,23 +100,25 @@ def breakdown(data,codes):
 
 
 def annual_report(s,year):
-    from .repository import codes_for
+    from .schedule_sources import version_frames
     from .cascade_model import CascadeFrame
-    frames=[];sources=[];totals={};D=current_policy(s)['minutes_per_credit']
-    for month in s.scalars(select(m.PlanningMonth).where(m.PlanningMonth.year==year).order_by(m.PlanningMonth.month)):
-        row=s.get(m.BusinessSchedule,month.id)
+    p=current_policy(s);manual=captured_entries(s,year) if p['enabled'] else []
+    frames=[];sources=[];totals={};D=p['minutes_per_credit']
+    months=list(s.execute(select(m.PlanningMonth,m.BusinessSchedule).outerjoin(m.BusinessSchedule,
+        m.BusinessSchedule.month_id==m.PlanningMonth.id).where(m.PlanningMonth.year==year).order_by(m.PlanningMonth.month)))
+    loaded=version_frames(s,[row.v1_id if row and row.approved_at else month.baseline_version_id for month,row in months])
+    for month,row in months:
         official=bool(row and row.approved_at)
         vid=row.v1_id if official else (row.v0_id if row and row.v0_id else month.baseline_version_id)
         if not vid:continue
-        snap=require(s,m.InputSnapshot,require(s,m.ScheduleVersion,vid).snapshot_id);data,_=deserialize(snap.payload);data=attach(s,data)
-        codes=codes_for(s,vid);frames.append(CascadeFrame(month.id,data,(),codes,vid));sources.append(dict(month=month.month,version_id=vid,kind='V1' if official else 'V0'))
+        _,snap,codes=loaded[vid];data,_=deserialize(snap.payload);data=attach(s,data,policy_data=p,entries_data=manual)
+        frames.append(CascadeFrame(month.id,data,(),codes,vid));sources.append(dict(month=month.month,version_id=vid,kind='V1' if official else 'V0'))
         for i,b in breakdown(data,codes).items():
             e=next(e for e in data.employees if e.id==i)
             item=totals.setdefault(i,dict(employee_id=i,name=e.name,base_credit=0,shift_extra_minutes=0,outside_extra_minutes=0,recorded_minutes=0,remaining_minutes=0,standard_credit=0))
             for key in ('base_credit','shift_extra_minutes','standard_credit'):item[key]+=b[key]
             item['recorded_minutes' if official else 'remaining_minutes']+=b['base_credit']*D+b['shift_extra_minutes']
-    p=current_policy(s)
-    for r in captured_entries(s,year) if p['enabled'] else []:
+    for r in manual:
         if r['employee_id'] not in totals:
             e=require(s,m.Employee,r['employee_id']);totals[e.id]=dict(employee_id=e.id,name=e.name,base_credit=0,shift_extra_minutes=0,outside_extra_minutes=0,recorded_minutes=0,remaining_minutes=0,standard_credit=0)
         totals[r['employee_id']]['outside_extra_minutes']+=r['minutes'];totals[r['employee_id']]['recorded_minutes']+=r['minutes']
@@ -151,3 +133,5 @@ def annual_report(s,year):
             remaining_credit=item['remaining_minutes']/D,extra_credit=(item['shift_extra_minutes']+item['outside_extra_minutes'])/D,
             target_converted_credit=target/fair_unit,deviation_credit=(fair.get(i,0)-target)/fair_unit,fairness_converted_credit=fair.get(i,0)/fair_unit)
     return dict(year=year,policy=p,employees=list(totals.values()),sources=sources,source='V1 đã duyệt + V0 hiện hành; không dùng V2. Nhiệm vụ xác nhận đếm một lần.')
+
+from .input_data import current_overtime_policy as current_policy,captured_overtime_entries as captured_entries,attach_overtime as attach

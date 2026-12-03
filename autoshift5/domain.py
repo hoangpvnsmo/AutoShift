@@ -5,9 +5,9 @@ from hashlib import sha256
 import json
 from core.data.models import Employee, MonthData, Request
 from core.data.calendar_utils import month_days
+from core.data.work_codes import CODES
 from core.objectives.preference_checks import Preference
 
-CODES = ('1', '2', '3', 'OFF', 'CT', 'DT', 'BKD', 'T')
 CODE_ID = {c: j + 1 for j, c in enumerate(CODES)}
 LOCAL_TZ = timezone(timedelta(hours=7))
 
@@ -82,3 +82,13 @@ def changed_cells(before: dict, after: dict, *, allow_roster_change=False) -> li
         raise ValueError('Hai phiên bản không cùng nhân sự/ngày.')
     return [dict(employee_id=i, day=str(d), before=before.get((i,d)), after=after.get((i,d)))
             for i,d in sorted(set(before)|set(after)) if before.get((i,d))!=after.get((i,d))]
+
+
+class Cancelled(Exception):
+    pass
+
+
+class NoSolution(Exception):
+    def __init__(self,status,message):
+        super().__init__(message)
+        self.status=status

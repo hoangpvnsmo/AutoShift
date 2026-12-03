@@ -12,74 +12,25 @@ from .db import bump, revision, audit
 from .domain import Conflict, deserialize, changed_cells, now, history_length
 from .repository import require, codes_for
 from .validation import boundary_report
+from .schedule_sources import hard_history_days,boundary_history,operational_codes,boundary_codes,repair_reference,ledger_versions,metric_context,read_lifecycle
 
 SHIFT = ('1', '2', '3')
-
-
-def hard_history_days(data):
-    """Five days under current hard rules; the E05 quality window may need six."""
-    from core.validation.transition_checks import transition_config
-    return max(data.rules['max_consecutive_night_shifts'],data.rules['max_consecutive_shift_days'],transition_config(data).lookback)
-
-
-def boundary_history(s, month, data):
-    codes,source=boundary_codes(s,month)
-    if source=='V2':
-        row=require(s,m.BusinessSchedule,month.id)
-        approved=codes_for(s,row.v1_id)
-        first=date(data.year,data.month,1)
-        # Older E05 context is official V1. Only the hard-rule tail is operational V2.
-        return {key:(value if (first-key[1]).days<=hard_history_days(data) else approved.get(key,value)) for key,value in codes.items()}
-    return codes
 
 
 def lifecycle(s, month_id):
     month = require(s, m.PlanningMonth, month_id)
     row = s.get(m.BusinessSchedule, month_id)
     if row is None:
-        row = m.BusinessSchedule(month_id=month_id, v0_id=month.baseline_version_id)
+        row = m.BusinessSchedule(month_id=month_id, planning_month=month)
         s.add(row)
         s.flush()
-    if row.v0_id is None and month.baseline_version_id:
-        row.v0_id = month.baseline_version_id
     return row
-
-
-def operational_codes(s, month_id):
-    return {(a.employee_id, a.day): a.code for a in s.scalars(select(m.OperationalAssignment).where(m.OperationalAssignment.month_id == month_id))}
-
-
-def boundary_codes(s, month):
-    row = s.get(m.BusinessSchedule, month.id)
-    if row and row.approved_at:
-        codes=operational_codes(s, month.id)
-        return (codes, 'V2') if codes else (codes_for(s,row.v1_id),'V1')
-    if row and row.v1_id:
-        # Draft V1 is never an authoritative boundary.
-        pass
-    if month.current_version_id:
-        return codes_for(s, month.current_version_id), 'LEGACY_OR_PLAN'
-    return {}, 'MISSING'
 
 
 def approved_guard(s, month_id):
     row = s.get(m.BusinessSchedule, month_id)
     if row and row.approved_at:
         raise Conflict('V1 đã chốt. Dùng Lập V1 / REPAIR trên lịch để xác nhận mở lại trước khi lập lại.')
-
-
-def repair_reference(s, month):
-    """Legacy current schedules remain operational anchors, without guessing V1 approval."""
-    row=s.get(m.BusinessSchedule,month.id)
-    if row and row.v0_id:
-        plan=s.get(m.ScheduleVersion,row.v0_id)
-        draft=s.get(m.ScheduleVersion,row.v1_id) if row.v1_id else None
-        if plan and plan.source=='REPLAN' and (not draft or draft.input_revision<plan.input_revision):
-            return plan.id,'V0_REPLAN'
-    if row and row.v1_id:return row.v1_id,'V1_DRAFT'
-    if month.current_version_id and month.current_version_id!=month.baseline_version_id:
-        return month.current_version_id,'CURRENT_LEGACY'
-    return (row.v0_id if row else None) or month.baseline_version_id or month.current_version_id,'V0'
 
 
 def rejection_message(result):
@@ -98,7 +49,7 @@ def draft_saved(s, version):
     row.updated_at = now()
 
 
-def frame(s, row, kind, *, version_id=None):
+def frame(s, row, kind, *, version_id=None,live=True):
     vid = version_id or (row.v0_id if kind == 'V0' else row.v1_id)
     if not vid or (kind == 'V2' and not row.approved_at):
         raise ValueError(f'Chưa có lịch {kind}.')
@@ -108,8 +59,9 @@ def frame(s, row, kind, *, version_id=None):
     # Current operational edits must honor current rights; the saved snapshot
     # remains unchanged for historical validation/export.
     from .admin_support import attach
-    data=attach(s,data)
+    if live:data=attach(s,data)
     codes = operational_codes(s, row.month_id) if kind == 'V2' else codes_for(s, vid)
+    if not live:return data,prefs,codes,snap
     # A policy snapshot is immutable, but boundary assignments must follow current V2.
     first = date(data.year, data.month, 1)
     prior = first - timedelta(days=1)
@@ -194,12 +146,12 @@ def approve(service, month_id, payload):
         version = require(s,m.ScheduleVersion,row.v1_id)
         if version.proof.get('requires_repair'):
             raise Conflict('V1 vừa mở lại. Chạy REPAIR theo đầu vào hiện tại trước khi chốt.')
-        if version.input_revision != payload.revision:
-            raise Conflict('Đầu vào đã đổi sau khi lập V1. Chạy lại REPAIR trước khi phê duyệt.')
+        from .input_dependencies import assert_versions_current
+        assert_versions_current(s,[version],payload.revision)
         data,prefs,codes,snap = frame(s,row,'V1')
         result = validate_proposal(s,row,codes)
         if not result['valid']: raise Conflict('Không phê duyệt: '+rejection_message(result))
-        from .reopening import current
+        from .schedule_sources import current_recovery as current
         recovery = current(s,month_id)
         if recovery:
             s.execute(delete(m.OperationalAssignment).where(m.OperationalAssignment.month_id==month_id))
@@ -269,30 +221,6 @@ def swap(service, month_id, payload, commit=False):
         return dict(revision=revision(s),operational_revision=row.revision,validation=result,committed=commit)
 
 
-def ledger_versions(s, year, active_month):
-    """Approved prior V1 + future V0. Missing approvals are never guessed."""
-    for month in s.scalars(select(m.PlanningMonth).where(m.PlanningMonth.year==year).order_by(m.PlanningMonth.month)):
-        row=s.get(m.BusinessSchedule,month.id)
-        if month.month<active_month:
-            vid=row.v1_id if row and row.approved_at else None
-        else:
-            vid=(row.v0_id if row else None) or month.baseline_version_id
-        if vid: yield month,vid
-
-
-def metric_context(s,year,kind):
-    """Neighbor assignments for weekend hours; never mix operational swaps into V1 metrics."""
-    known={}
-    for month in s.scalars(select(m.PlanningMonth).where(m.PlanningMonth.year.between(year-1,year+1))):
-        row=s.get(m.BusinessSchedule,month.id)
-        if kind=='V2' and row and row.approved_at:
-            known.update(operational_codes(s,month.id));continue
-        vid=(row.v1_id if row and row.approved_at else None) if kind=='APPROVED' else ((row.v0_id if row else None) or month.baseline_version_id)
-        if kind=='FORECAST' and row and row.approved_at:vid=row.v1_id
-        if vid:known.update(codes_for(s,vid))
-    return known
-
-
 def metrics(data,codes,context=None):
     from .year_metrics import weekend_records
     days=month_days(data.year,data.month);out={}
@@ -300,13 +228,15 @@ def metrics(data,codes,context=None):
         count=Counter(codes.get((e.id,d)) for d in days)
         work=sum(data.rules['work_credit'].get(c,0)*n for c,n in count.items())
         target=standard_credit(data) if e.target_credit is None else e.target_credit
-        known={**(data.previous if context is None else context),**codes}
+        known={**data.previous,**(context or {}),**codes}
         cell=lambda d:known.get((e.id,d))
         full=pending=0
         for sat,sun,pairs,required in weekend_records(data,known):
             if not all((e.id,d) in known for d in required):pending+=1;continue
             full+=int(cell(sat)=='OFF' and cell(sun)=='OFF' and all(cell(d)!=k for d,k in pairs))
-        out[e.id]=dict(shift_1=count['1'],shift_2=count['2'],shift_3=count['3'],total_shifts=sum(count[c] for c in SHIFT),work=work,target=target,overtime=max(0,work-target),weekend=sum(codes.get((e.id,d)) in SHIFT for d in days if d.weekday()>=5),holiday=sum(codes.get((e.id,d)) in SHIFT for d in data.holidays),full_weekends=full,full_weekends_pending=pending,admin_support=sum(count[c] for c in SHIFT) if e.group=='ADMIN' else 0,CT=count['CT'],DT=count['DT'],BKD=count['BKD'],OFF=count['OFF'],T=count['T'])
+        out[e.id]=dict(shift_1=count['1'],shift_2=count['2'],shift_3=count['3'],total_shifts=sum(count[c] for c in SHIFT),work=work,target=target,overtime=max(0,work-target),weekend=sum(codes.get((e.id,d)) in SHIFT for d in days if d.weekday()>=5),holiday=sum(codes.get((e.id,d)) in SHIFT for d in data.holidays),full_weekends=full,full_weekends_pending=pending,admin_support=sum(codes.get((e.id,d)) in SHIFT for d in days if employee_on(data,e,d).group=='ADMIN'),CT=count['CT'],DT=count['DT'],BKD=count['BKD'],OFF=count['OFF'],T=count['T'])
+        out[e.id]['shift_active_days']=sum(employee_on(data,e,d).group=='SHIFT' for d in days)
+        out[e.id]['admin_active_days']=sum(employee_on(data,e,d).group=='ADMIN' for d in days)
     from .overtime import breakdown
     for i,extra in breakdown(data,codes).items():out[i].update(extra)
     return out

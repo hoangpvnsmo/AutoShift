@@ -12,6 +12,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.utils import get_column_letter as col
 from openpyxl.worksheet.page import PageMargins
 from core.data.calendar_utils import month_days, standard_credit
+from core.data.effective_staff import employee_on,calendar_states
 from core.objectives.flexible_rotation import flexible_rows
 from validator.quality import score_vector
 
@@ -96,7 +97,7 @@ def write_full_report(path,data,codes,report,*,old_vector=None):
     for r,d in enumerate(days,5):
         c=col(r-1); vals=[d.isoformat(),'CN' if d.weekday()==6 else 'T'+str(d.weekday()+2)]
         vals += [f'=COUNTIF(Schedule!{c}$2:{c}${N+1},"{s}")' for s in (1,2,3)]
-        vals += [', '.join(e.name+(' *' if e.is_leader else '') for e in people if codes[e.id,d]==str(s)) for s in (1,2,3)];body(duty,r,vals)
+        vals += [', '.join(e.name+(' *' if employee_on(data,e,d).is_leader and employee_on(data,e,d).group=='SHIFT' else '') for e in people if codes[e.id,d]==str(s)) for s in (1,2,3)];body(duty,r,vals)
         for j in (6,7,8): duty.cell(r,j).alignment=Alignment(wrap_text=True,vertical='center')
         duty.row_dimensions[r].height=38
     widths(duty,[15,8,11,11,11,45,45,45]);duty.freeze_panes='C5'
@@ -117,6 +118,13 @@ def write_full_report(path,data,codes,report,*,old_vector=None):
     header(guide,15,['Mã','Công','', 'ID','Công chuẩn','Phụ trách'])
     for r,(c,v) in enumerate(data.rules['work_credit'].items(),16):guide.cell(r,1,c);guide.cell(r,2,v)
     for r,e in enumerate(people,16):guide.cell(r,4,e.id);guide.cell(r,5,standard_credit(data) if e.target_credit is None else e.target_credit);guide.cell(r,6,'Có' if e.is_leader else 'Không')
+    states=calendar_states(data)
+    if states:
+        start=max(guide.max_row+3,42)
+        header(guide,start,['ID','Ngày hiệu lực','Nhóm','ĐĐPT','Quyền ca','Hỗ trợ ADMIN'])
+        for i,rows in states.items():
+            for day,state in rows.items():
+                start+=1;body(guide,start,[i,day,state['group'],'Có' if state['is_leader'] else 'Không',','.join(map(str,state['allowed_shifts'])),'Có' if state['support_allowed'] else 'Không'])
     widths(guide,[24,24,10,12,15,18]);wb.active=0
     path.parent.mkdir(parents=True,exist_ok=True);buf=BytesIO();wb.save(buf);wb.close()
     with path.open('xb') as f:f.write(buf.getvalue())

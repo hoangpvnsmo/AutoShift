@@ -7,9 +7,11 @@ from autoshift5 import models as m, business as b
 from autoshift5.business_api import Approval, Swap, Reopen
 from autoshift5.db import revision
 from autoshift5.domain import Conflict
-from autoshift5.repository import snapshot, save_version, codes_for
+from autoshift5.repository import snapshot, codes_for
+from autoshift5.version_service import save_version
 from autoshift5.validation import validate_month
-from autoshift5.reopening import preview, reopen, current
+from autoshift5.reopening import preview, reopen
+from autoshift5.schedule_sources import current_recovery as current
 from autoshift5.publications import publish
 from autoshift5.schemas import JobInput, Revision
 from autoshift5.worker import execute

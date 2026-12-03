@@ -1,6 +1,6 @@
 """Publish provisional V1 repeatedly, then finalize once to initialize V2."""
 from alembic import op
-from autoshift5.models import V1Publication
+from migrations.schema import apply_schema
 from autoshift5.db import install_guards
 revision='0004'
 down_revision='0003'
@@ -8,7 +8,7 @@ down_revision='0003'
 
 def upgrade():
     conn=op.get_bind()
-    V1Publication.__table__.create(conn,checkfirst=True)
+    apply_schema(conn,'0004')
     install_guards(conn)
 
 

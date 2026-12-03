@@ -35,16 +35,26 @@ const names:Record<string,string>={total_shifts:'Tổng ca',work:'Tổng công',
 const codes=computed<Record<string,Code>>(()=>Object.fromEntries((view.value?.calendar?.assignments??[]).map((a:any)=>[`${a.employee_id}|${a.day}`,a.code])))
 const changed=computed(()=>new Set(Object.keys(edits.value)))
 const changes=computed(()=>Object.entries(edits.value).filter(([k,c])=>codes.value[k]!==c).map(([key,code])=>{const [i,day]=key.split('|');return {employee_id:Number(i),day,code,before:codes.value[key]}}))
-async function run(fn:()=>Promise<void>){busy.value=true;error.value='';try{await fn()}catch(e){error.value=String(e)}finally{busy.value=false}}
+let pendingActions=0
+async function run(fn:()=>Promise<void>){pendingActions++;busy.value=true;error.value='';try{await fn()}catch(e){error.value=String(e)}finally{pendingActions--;busy.value=pendingActions>0}}
 let loadGeneration=0
 async function load(){
  const generation=++loadGeneration,month=props.monthId,type=kind.value
  const published=type==='V1'&&publishedView.value?'&published=true':''
- const [calendar,logs]=await Promise.all([api(`/business/months/${month}?kind=${type}${published}`),api(`/business/months/${month}/swaps`)])
+ const [calendar,logs]=await Promise.all([api(`/business/months/${month}?kind=${type}${published}${detailedStats.value?'&include_year=true':''}`),api(`/business/months/${month}/swaps`)])
  if(generation!==loadGeneration)return
  view.value=calendar;history.value=logs;preview.value=undefined;edits.value={};editor.value=undefined
 }
 watch(()=>[props.monthId,props.revision,props.technicalVersion,kind.value,publishedView.value],()=>run(load),{immediate:true})
+watch(detailedStats,async enabled=>{
+ if(!enabled||!view.value?.calendar||view.value.year_metrics_loaded)return
+ const generation=loadGeneration,month=props.monthId,type=kind.value
+ await run(async()=>{
+  const result=await api(`/business/months/${month}?kind=${type}&published=${publishedView.value}&include_year=true`)
+  if(generation!==loadGeneration||month!==props.monthId||type!==kind.value)return
+  view.value.metrics=result.metrics;view.value.year_metrics_loaded=true
+ })
+})
 function cell(employee:Employee,day:Day){
  if(kind.value==='V2'&&view.value?.lifecycle.approved_at){
   if(busy.value)return
@@ -134,6 +144,7 @@ async function stats(){await run(async()=>{year.value=await api(`/business/years
    <div v-if="preview&&!preview.validation.valid" class="bs-findings"><p v-for="(f,i) in preview.validation.findings" :key="i">{{f.rule_id}} · {{f.day}} · {{f.message}}</p><p v-if="preview.validation.boundary_error">{{preview.validation.boundary_error}}</p><p v-if="preview.validation.report.hard_pending?.length">Chưa đủ dữ liệu kiểm tra: {{preview.validation.report.hard_pending.join(', ')}}</p></div>
   </div>
   <footer class="bs-footer"><span>{{view.calendar.employees.length}} nhân sự <span v-if="group||search">· Đang lọc</span> · {{view.findings?.length??0}} lỗi cứng</span><span v-if="view.lifecycle.approved_history_gaps?.length" class="bs-missing" :title="'Thiếu V1 đã duyệt: tháng '+view.lifecycle.approved_history_gaps.join(', ')">{{view.lifecycle.approved_history_gaps.length}} tháng chưa duyệt</span><span v-if="view.lifecycle.disabled_validation_rules?.includes('B_WORK_TIME')" class="bs-missing">B_WORK_TIME: OFF</span><span class="bs-updated" :title="stamp(view.lifecycle.updated_at)">Cập nhật {{stamp(view.lifecycle.updated_at)}}</span></footer>
+  <p class="bs-hint">{{view.calendar.validation_scope==='CURRENT_OPERATIONAL_POLICY'?'Kiểm tra quyền hỗ trợ và biên vận hành hiện tại.':'Kiểm tra theo cấu hình của phiên bản đã lưu.'}}</p>
   <div class="bs-details-row">
    <details v-if="view.lifecycle.recovery_history?.length" class="bs-details"><summary>Lịch sử mở lại V1 ({{view.lifecycle.recovery_history.length}})</summary><div class="bs-history"><table class="data-table"><thead><tr><th>Thời gian mở lại</th><th>V1 chốt trước</th><th>Trạng thái</th><th>Bản lưu</th></tr></thead><tbody><tr v-for="r in view.lifecycle.recovery_history" :key="r.id"><td>{{stamp(r.created_at)}}</td><td>{{r.source_approved_by}} · {{stamp(r.source_approved_at)}}</td><td>{{r.finalized_at?'Đã chốt lại '+stamp(r.finalized_at):'Đang lập lại'}}</td><td><a class="bs-button" :href="`/api/versions/${r.source_version_id}/export`">V1 cũ</a> <a class="bs-button" :href="`/api/business/months/${monthId}/recovery/${r.id}`" target="_blank" rel="noopener">Dữ liệu V2 cũ</a></td></tr></tbody></table></div></details>
    <details v-if="kind==='V1'&&view.lifecycle.publication_history?.length" class="bs-details"><summary>Lịch sử công bố dự kiến ({{view.lifecycle.publication_history.length}})</summary><div class="bs-history"><table class="data-table"><thead><tr><th>Thời gian công bố</th><th>Trạng thái</th><th></th></tr></thead><tbody><tr v-for="p in view.lifecycle.publication_history" :key="p.id"><td>{{stamp(p.published_at)}}</td><td>{{view.lifecycle.approved_at&&p.version_id===view.lifecycle.v1_id?'Bản đã chốt':'Bản tham khảo'}}</td><td><a class="bs-button" :href="`/api/versions/${p.version_id}/export`">Tải bản đã công bố</a></td></tr></tbody></table></div></details>

@@ -1,7 +1,7 @@
 """Normalized SQLAlchemy 2 schema. Assignments are rows, snapshots are inputs."""
 from datetime import date, datetime
 from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, text
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from .domain import now
 
 
@@ -339,13 +339,18 @@ class BusinessSchedule(Base):
     """One business lifecycle per month; technical solver versions stay append-only."""
     __tablename__ = 'business_schedules'
     month_id: Mapped[int] = mapped_column(ForeignKey('planning_months.id'), primary_key=True)
-    v0_id: Mapped[str | None] = mapped_column(ForeignKey('schedule_versions.id'))
+    planning_month: Mapped[PlanningMonth] = relationship(foreign_keys=[month_id], lazy='joined')
     v1_id: Mapped[str | None] = mapped_column(ForeignKey('schedule_versions.id'))
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     approved_by: Mapped[str | None] = mapped_column(String(200))
     revision: Mapped[int] = mapped_column(default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     boundary_dirty: Mapped[bool] = mapped_column(default=False)
+
+    @property
+    def v0_id(self):
+        """Derived compatibility view; one stored V0 pointer lives on the month."""
+        return self.planning_month.baseline_version_id
 
 
 class OperationalAssignment(Base):

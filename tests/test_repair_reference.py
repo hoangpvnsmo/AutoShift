@@ -5,7 +5,8 @@ from sqlalchemy import select
 from tests.test_v50 import DBCase,fixture
 from autoshift5 import models as m
 from autoshift5.business import lifecycle,repair_reference
-from autoshift5.repository import load_month,snapshot,save_version,codes_for
+from autoshift5.repository import load_month, snapshot, codes_for
+from autoshift5.version_service import save_version
 from autoshift5.schemas import RequestBatch,JobInput
 from autoshift5.domain import Conflict,LOCAL_TZ
 from autoshift5.validation import validate_month

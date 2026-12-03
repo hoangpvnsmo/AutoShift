@@ -4,18 +4,14 @@ from sqlalchemy import select, update
 from . import models as m
 from .db import audit, bump, revision
 from .domain import Conflict, now
-from .repository import require, codes_for, save_version, validation_for
-
-
-def current(s, month_id):
-    return s.scalar(select(m.V1Reopen).where(m.V1Reopen.month_id == month_id,
-        m.V1Reopen.finalized_at.is_(None)))
+from .repository import require, codes_for, validation_for
+from .version_service import save_version
 
 
 def preview(service, month_id):
-    from .business import lifecycle, operational_codes
-    with service.sessions.begin() as s:
-        row = lifecycle(s, month_id)
+    from .schedule_sources import read_lifecycle, operational_codes
+    with service.sessions() as s:
+        row = read_lifecycle(s, month_id)
         if not row.approved_at:
             raise Conflict('V1 chưa chốt; bạn có thể REPAIR trực tiếp.')
         original = codes_for(s, row.v1_id)
@@ -60,3 +56,5 @@ def reopen(service, month_id, payload):
         audit(s, 'REOPEN_V1_REPLACE_V2_ON_FINALIZATION', month_id,
             dict(recovery_id=recovery.id, source_version_id=original.id, draft_version_id=draft.id))
         return dict(revision=revision(s), draft_version_id=draft.id, operational_revision=row.revision)
+
+from .schedule_sources import current_recovery as current

@@ -5,6 +5,7 @@ from threading import Event,Thread
 from ortools.sat.python import cp_model
 from core.data.calendar_utils import month_days
 from core.validation.credit_checks import target_credit
+from core.data.effective_staff import employee_on
 from .cascade_model import LinkedModel,previous_with
 from .cascade import inspect_candidate
 from .repair import indicator_difference
@@ -20,13 +21,13 @@ def add_terms(linked,ctx,codes,indices):
     for local,j in enumerate(indices):
         frame=ctx.frames[j];data=frame.data;days=month_days(data.year,data.month);credit=linked.credits[local]
         for e in data.employees:
-            current=sum(codes[e.id,d] in SHIFT for d in days)
-            expr=sum(linked.worked[e.id,d] for d in days)
+            active=[d for d in days if employee_on(data,e,d).group=='SHIFT']
+            if e.id in counts['total_shifts']:
+                counts['total_shifts'][e.id]+=sum(linked.worked[e.id,d]-int(codes[e.id,d] in SHIFT) for d in active)
+                counts['weekend_shifts'][e.id]+=sum(linked.worked[e.id,d]-int(codes[e.id,d] in SHIFT) for d in active if d.weekday()>=5)
             if e.group=='SHIFT':
-                counts['total_shifts'][e.id]+=expr-current
-                counts['weekend_shifts'][e.id]+=sum(linked.worked[e.id,d] for d in days if d.weekday()>=5)-sum(codes[e.id,d] in SHIFT for d in days if d.weekday()>=5)
                 resources[0]+=credit.excess[e.id]-max(0,monthly[e.id,j]-target_credit(data,e))
-            else:resources[1]+=expr-current
+            resources[1]+=sum(linked.worked[e.id,d]-int(codes[e.id,d] in SHIFT) for d in days if employee_on(data,e,d).group=='ADMIN')
         old=[monthly[e.id,j] for e in data.employees if e.group=='SHIFT']
         spread+=credit.shift_spread-(max(old)-min(old))
     def eq(i,day,code):
@@ -82,7 +83,7 @@ def refine_windows(ctx,codes,options,*,deadline,window_months,emit,cancelled):
         indices=list(range(start,min(len(ctx.frames),start+size)))
         frames=[replace(ctx.frames[j],data=previous_with(ctx.frames[j].data,selected),baseline={k:selected[k] for k in ctx.frames[j].baseline}) for j in indices]
         right=ctx.frames[indices[-1]+1] if indices[-1]+1<len(ctx.frames) else ctx.frontier
-        if right:right=replace(right,baseline={k:selected.get(k,c) for k,c in right.baseline.items()})
+        if right:right=replace(right,baseline=right.hard_baseline or {k:selected.get(k,c) for k,c in right.baseline.items()})
         begin=perf_counter();linked=LinkedModel(frames,right,options,quality=False,repair_terms=False)
         terms=add_terms(linked,ctx,selected,indices);point=ctx.report(selected)['score'];incumbent=dict(selected)
         end=min(deadline,perf_counter()+max(3,(deadline-perf_counter())/min(3,max(1,len(starts)-turn))))

@@ -12,7 +12,8 @@ from core.validation.admin_checks import admin_policy,admin_allowed,validate_sup
 from core.model.engine_model import build_stage3
 from validator.quality import validate_quality
 from autoshift5 import models as m,business as b,admin_support as a
-from autoshift5.repository import load_month,snapshot,save_version,codes_for
+from autoshift5.repository import load_month, snapshot, codes_for
+from autoshift5.version_service import save_version
 from autoshift5.validation import validate_month
 from autoshift5.schemas import Revision,JobInput
 from autoshift5.business_api import Approval,Swap

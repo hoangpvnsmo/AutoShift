@@ -19,20 +19,12 @@ from validator.quality import score_vector
 from . import models as m
 from .db import make_engine, ROOT, revision, audit
 from .domain import deserialize, serialize, numeric, now, history_length, history_gaps, Conflict, BoundaryConflict
-from .repository import require, codes_for, save_version, snapshot, application_sources
+from .repository import require, codes_for, snapshot, application_sources
+from .version_service import save_version
 from .repair import repair_schedule, RepairOptions
 from .validation import boundary_report, validate_month
 from .services import Service
-
-
-class Cancelled(Exception):
-    pass
-
-
-class NoSolution(Exception):
-    def __init__(self,status,message):
-        super().__init__(message)
-        self.status=status
+from .domain import Cancelled,NoSolution
 
 
 def execute(engine, job_id):
@@ -306,11 +298,13 @@ def execute(engine, job_id):
         with sessions.begin() as s:
             # Acquire the write reservation before checking revision and version pointers.
             s.execute(update(m.State).where(m.State.id==1).values(revision=m.State.revision))
-            if revision(s) != input_revision:
-                raise Conflict('STALE: dữ liệu thay đổi trong lúc Solver chạy; kết quả không được lưu/áp dụng.')
             j = require(s, m.SolverRun, job_id)
+            from .input_dependencies import assert_job_current
+            assert_job_current(s,j)
             if j.cancel_requested or j.status!='RUNNING':
                 raise Cancelled()
+            modeled={r['spec']['month_id'] for r in results} if mode=='ANNUAL' else set()
+            for r in results:Service(engine)._check_neighbors(s,r['data'],r['codes'],excluded_month_ids=modeled)
             ids = []
             for r in results:
                 month = require(s, m.PlanningMonth, r['spec']['month_id'])

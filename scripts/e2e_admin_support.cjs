@@ -1,11 +1,12 @@
 /* Isolated fixture server only. Never set this to the production URL. */
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-const fs=require('fs'),base='http://127.0.0.1:8880';
+const fs=require('fs');const {base,verifyFixture}=require('./e2e_environment.cjs');
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined});
  const page=await browser.newPage({viewport:{width:1680,height:1050}}),errors=[];page.on('pageerror',e=>errors.push(String(e)));
  const get=async path=>{const r=await page.request.get(base+'/api'+path);if(!r.ok())throw Error(await r.text());return r.json()};
  try{
+ await verifyFixture(page);
  const health=await get('/health');if(!health.database.includes('admin_support_e2e_'))throw Error('Requires the isolated ADMIN fixture database');
  const original=await get('/business/months/1?kind=V2');
  await page.goto(base+'/employees');const panel=page.locator('.admin-support-settings');await panel.getByText('Quyền hỗ trợ trực của ADMIN',{exact:true}).waitFor();

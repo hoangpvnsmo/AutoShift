@@ -8,12 +8,12 @@ from .db import revision, bump, audit
 from .domain import Conflict, now, deserialize, history_gaps
 from .repository import require, snapshot, codes_for, load_month
 from .validation import validate_month, boundary_report, shift_start
-from .cascade_model import previous_with
+from .cascade_model import previous_with,physical_previous
 from core.data.overtime import enabled as overtime_enabled
 
 
 def enqueue_cascade(service,payload):
-    from .services import row_dict
+    from .serialization import row_dict
     if payload.mode not in ('FRESH','REPAIR'):raise ValueError('Sửa liên kết dùng FRESH hoặc REPAIR.')
     with service.sessions.begin() as s:
         s.execute(update(m.State).where(m.State.id==1).values(revision=m.State.revision))
@@ -47,6 +47,10 @@ def enqueue_cascade(service,payload):
             days=month_days(root.year,root.month)
             pending=set(s.scalars(select(m.Request.id).where(m.Request.day.between(days[0],days[-1]),m.Request.status=='APPROVED')))
             if not pending<=set(payload.request_ids):raise Conflict('Cần chọn tất cả yêu cầu đã duyệt chưa áp dụng trong tháng gốc.')
+        from .input_dependencies import KEY,capture
+        scope=months+([frontier] if frontier else [])
+        prepared={mo.id:(*load_month(s,mo.id),require(s,m.RuleProfile,mo.rule_profile_id).work_policy) for mo in scope}
+        dependencies=capture(s,[mo.id for mo in scope],prepared=prepared,include_year=payload.mode=='REPAIR' and payload.repair_balance)
         job_id=str(uuid4());snaps=[]
         for month in months+([frontier] if frontier else []):
             days=month_days(month.year,month.month)
@@ -56,9 +60,11 @@ def enqueue_cascade(service,payload):
             context=dict(current_version=month.current_version_id,baseline=month.current_version_id,
                 request_ids=ids,locks=locks,cascade_job_id=job_id,frontier=month is frontier,
                 options=payload.model_dump(mode='json'))
-            snaps.append(snapshot(s,month.id,context=context).id)
+            context[KEY]=dependencies
+            data,prefs,policy=prepared[month.id]
+            snaps.append(snapshot(s,month.id,data=data,prefs=prefs,context=context,work_policy=policy).id)
         options={**payload.model_dump(mode='json'),'as_of':(payload.as_of or now()).isoformat(),
-            'baseline_version_id':root.current_version_id,'cascade_job_id':job_id}
+            'baseline_version_id':root.current_version_id,'cascade_job_id':job_id,KEY:dependencies}
         if payload.mode=='REPAIR' and payload.repair_balance:
             from .repair_balance_context import capture_context
             options['repair_balance_context']=capture_context(s,months)
@@ -74,23 +80,26 @@ def confirm_cascade(service,job_id,payload):
         job=require(s,m.SolverRun,job_id)
         if not job.options.get('cascade') or job.status!='SUCCEEDED' or not job.result or job.result.get('confirmed'):
             raise Conflict('Gói chưa có kết quả để duyệt hoặc đã được duyệt.')
-        if job.revision!=payload.revision:raise Conflict('Đầu vào đã đổi; cần chạy lại gói.')
-        ids=job.result['version_ids'];entries=[];flat={};stamp=now()
+        from .input_dependencies import assert_job_current
+        assert_job_current(s,job,expected_revision=payload.revision)
+        ids=job.result['version_ids'];entries=[];flat={};physical={};stamp=now()
         for vid in ids:
             v=require(s,m.ScheduleVersion,vid);month=require(s,m.PlanningMonth,v.month_id)
             snap=require(s,m.InputSnapshot,v.snapshot_id);ctx=snap.payload.get('_context',{})
-            if v.status!='DRAFT' or v.input_revision!=payload.revision or ctx.get('cascade_job_id')!=job_id:
+            if v.status!='DRAFT' or ctx.get('cascade_job_id')!=job_id:
                 raise Conflict('Thành viên gói không còn là bản nháp hợp lệ.')
             if month.current_version_id!=ctx['current_version']:
                 raise Conflict('Lịch áp dụng của một tháng trong gói đã đổi.')
             if not entries and month.current_version_id!=payload.expected_current_version_id:
                 raise Conflict('Lịch gốc đã đổi.')
-            codes=codes_for(s,vid);data,prefs=load_month(s,month.id)
+            codes=codes_for(s,vid)
             business=s.get(m.BusinessSchedule,month.id)
-            converted_year=job.mode=='BALANCE' and overtime_enabled(data)
-            frozen=bool(converted_year and business and business.approved_at)
+            frozen=bool(job.mode=='BALANCE' and business and business.approved_at)
             if frozen:data,prefs=deserialize(snap.payload)
-            else:data=previous_with(data,flat)
+            else:
+                data,prefs=load_month(s,month.id)
+                data=physical_previous(data,flat,physical)
+            converted_year=job.mode=='BALANCE' and overtime_enabled(data)
             if business and business.approved_at and codes!=codes_for(s,business.v1_id):
                 raise Conflict('Gói không được thay V1 đã phê duyệt.')
             profile=require(s,m.RuleProfile,month.rule_profile_id)
@@ -112,22 +121,23 @@ def confirm_cascade(service,job_id,payload):
                 raise Conflict('Chưa đủ giờ phi ca/lịch sử để công bố hoặc chốt toàn gói.')
             if entries:
                 last=entries[-1]
-                from .business import boundary_codes
+                from .schedule_sources import boundary_codes
                 hard_codes=boundary_codes(s,month)[0] if frozen else codes
                 if not(frozen and last.get('frozen')) and boundary_report(last['data'],last.get('hard_codes',last['codes']),data,hard_codes,prefs=prefs,work_policy=work_policy)['errors']:
                     raise Conflict('Biên trong gói không hợp lệ.')
-            from .business import boundary_codes
+            from .schedule_sources import boundary_codes
             hard_codes=boundary_codes(s,month)[0] if frozen else codes
-            entries.append(dict(v=v,month=month,snap=snap,data=data,codes=codes,status=status,hard_codes=hard_codes,frozen=frozen));flat.update(hard_codes)
+            entries.append(dict(v=v,month=month,snap=snap,data=data,codes=codes,status=status,hard_codes=hard_codes,frozen=frozen));flat.update(codes)
+            if frozen:physical.update(hard_codes)
         last=entries[-1];days=month_days(last['data'].year,last['data'].month)
         nextday=days[-1]+timedelta(days=1)
         neighbor=s.scalar(select(m.PlanningMonth).where(m.PlanningMonth.year==nextday.year,m.PlanningMonth.month==nextday.month))
         if neighbor and neighbor.current_version_id:
             v=require(s,m.ScheduleVersion,neighbor.current_version_id);snap=require(s,m.InputSnapshot,v.snapshot_id)
             data,prefs=deserialize(snap.payload)
-            from .business import boundary_codes
+            from .schedule_sources import boundary_codes
             right_codes,_=boundary_codes(s,neighbor)
-            if boundary_report(last['data'],last.get('hard_codes',last['codes']),data,right_codes if job.mode=='BALANCE' and overtime_enabled(last['data']) else codes_for(s,v.id),prefs=prefs,work_policy=snap.work_policy)['errors']:
+            if boundary_report(last['data'],last.get('hard_codes',last['codes']),data,right_codes,prefs=prefs,work_policy=snap.work_policy)['errors']:
                 raise Conflict('Gói mâu thuẫn với tháng tiếp theo đang giữ nguyên.')
         # Mutation only follows successful validation of the entire package.
         for e in entries:

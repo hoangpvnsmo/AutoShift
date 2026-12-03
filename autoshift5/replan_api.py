@@ -3,12 +3,12 @@ from dataclasses import asdict
 from datetime import date
 from uuid import uuid4
 from sqlalchemy import select
-from fastapi.responses import FileResponse
+from .downloads import directory as download_directory,response as download_response
 from core.data.calendar_utils import month_days
 from . import models as m,replan as r
 from .domain import Conflict,changed_cells,deserialize
 from .repository import require,codes_for
-from .services import row_dict
+from .serialization import row_dict
 from .schemas import Revision
 from .business import check_grid
 from core.data.effective_staff import employee_on
@@ -45,7 +45,7 @@ def register(app,service,manager):
 
     @app.get('/api/annual-plans/{plan_id}/replan/{job_id}')
     def review(plan_id:int,job_id:str):
-        from .replan_worker import objective_for
+        from .replan_objectives import objective_for
         with service.sessions() as s:
             job=require(s,m.SolverRun,job_id)
             if job.annual_plan_id!=plan_id or job.mode!='REPLAN':raise ValueError('Sai job REPLAN.')
@@ -64,7 +64,8 @@ def register(app,service,manager):
                     before=[dict(employee_id=i,day=str(d),code=original.get((i,d),'OFF')) for i,d in codes]))
             return dict(job=row_dict(job),months=rows,before=objective.report(before),after=objective.report(flat),
                 fairness_source='V1 đã duyệt và V0 cho phần chưa thực hiện; V2 chỉ dùng biên hard rules.',
-                objective_order='Công vượt → ADMIN → '+('công quy đổi năm → ' if objective.converted.enabled else '')+'cân ca/công năm theo thời gian tham gia → loại ca/cuối tuần/lễ → E01–E06 → số ô đổi → người khác bị ảnh hưởng → giữ tháng gần.')
+                optimization=(job.result or {}).get('proof',{}),
+                objective_order='Công vượt theo chuẩn tháng → ADMIN → '+('công quy đổi năm → ' if objective.converted.enabled else '')+'tổng ca/công năm theo thời gian tham gia → tổng ca/công từng tháng → loại ca/cuối tuần/lễ → E01–E06 → số ô đổi → người khác bị ảnh hưởng → giữ tháng gần.')
 
     @app.post('/api/annual-plans/{plan_id}/replan/{job_id}/confirm')
     def confirm(plan_id:int,job_id:str,payload:Revision):return r.confirm(service,plan_id,job_id,payload)
@@ -118,5 +119,5 @@ def register(app,service,manager):
             for e in cal['employees']:
                 ws.append([e['id'],e['name']]+[codes[e['id'],d['date']] for d in cal['days']]);ws.cell(ws.max_row,2).data_type='s'
             ws.freeze_panes='C2';ws.column_dimensions['B'].width=28
-        path=ROOT/'artifacts'/'exports'/f'V0_{plan_id}_R{number}_{uuid4().hex[:8]}.xlsx';path.parent.mkdir(parents=True,exist_ok=True);wb.save(path);wb.close()
-        return FileResponse(path,filename=f'V0_{plan_id}_R{number}.xlsx')
+        path=download_directory()/f'V0_{plan_id}_R{number}_{uuid4().hex[:8]}.xlsx';wb.save(path);wb.close()
+        return download_response(path,filename=f'V0_{plan_id}_R{number}.xlsx')

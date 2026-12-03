@@ -5,6 +5,7 @@ from alembic.config import Config
 from alembic import command
 from .db import make_engine, initialize, DEFAULT_DB, ROOT, backup
 from .importer import import_legacy
+from .migration_service import upgrade_database
 
 parser=argparse.ArgumentParser(description='AutoShift 5.0 local management')
 parser.add_argument('--db',type=Path,default=DEFAULT_DB)
@@ -22,10 +23,7 @@ if args.action=='backup':
     backup(args.db,args.destination)
     print(args.destination)
 else:
-    cfg=Config(str(ROOT/'alembic.ini'))
-    cfg.set_main_option('script_location',str(ROOT/'migrations'))
-    cfg.attributes['db_path']=args.db
-    command.upgrade(cfg,'head')
+    upgrade_database(args.db)
     engine=make_engine(args.db)
     initialize(engine)
     if args.action=='import':

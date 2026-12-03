@@ -10,8 +10,21 @@ if context.is_offline_mode():
         context.run_migrations()
 else:
     engine = make_engine(config.attributes.get('db_path', DEFAULT_DB))
-    with engine.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata, render_as_batch=True)
-        with context.begin_transaction():
-            context.run_migrations()
-    engine.dispose()
+    try:
+        with engine.connect() as connection:
+            # SQLite table rebuilds require this before BEGIN. Only this private
+            # maintenance connection disables FK enforcement; validate before commit.
+            raw=connection.connection.driver_connection
+            raw.execute('PRAGMA foreign_keys=OFF')
+            try:
+                context.configure(connection=connection,target_metadata=target_metadata,
+                    render_as_batch=True,transactional_ddl=True)
+                with context.begin_transaction():
+                    context.run_migrations()
+                    errors=connection.exec_driver_sql('PRAGMA foreign_key_check').fetchall()
+                    if errors:raise RuntimeError('Migration would leave foreign-key violations: '+str(errors))
+            finally:
+                if connection.in_transaction():connection.rollback()
+                raw.execute('PRAGMA foreign_keys=ON')
+    finally:
+        engine.dispose()

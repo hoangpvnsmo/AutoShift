@@ -1,0 +1,1 @@
+export const jobStatusLabel=(status:string|undefined)=>({BOUNDARY_CONFLICT:'Xung đột biên tháng',STALE:'Đầu vào đã thay đổi',SUCCEEDED:'Hoàn tất',ARCHIVED:'Đã lưu trữ',FAILED:'Lỗi',UNKNOWN:'Chưa tìm được nghiệm',INFEASIBLE:'Không có nghiệm'} as Record<string,string>)[status??'']??status??''

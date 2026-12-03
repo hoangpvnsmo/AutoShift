@@ -1,12 +1,13 @@
 /* Isolated developer test server only. Never points to the user's production database. */
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const fs=require('fs');
-const base=process.env.AUTOSHIFT_E2E_URL||'http://127.0.0.1:8877';
+const {base,verifyFixture}=require('./e2e_environment.cjs');
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined});
  try{
  const page=await browser.newPage({viewport:{width:1680,height:1050}}),errors=[];
  page.on('pageerror',e=>errors.push(String(e)));
+ await verifyFixture(page);
  await page.goto(base);
  const panel=page.locator('.business-panel');
  await panel.getByRole('combobox',{name:'Loại lịch'}).selectOption('V1');

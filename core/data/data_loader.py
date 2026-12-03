@@ -4,8 +4,9 @@ from pathlib import Path
 from openpyxl import load_workbook
 from core.data.models import Employee, Request, MonthData
 from core.data.calendar_utils import month_days, previous_days, employee_credit
+from core.data.work_codes import CODES as WORK_CODES
 
-CODES = {'1','2','3','CT','DT','BKD','OFF','T'}
+CODES = set(WORK_CODES)
 
 
 def as_date(value):

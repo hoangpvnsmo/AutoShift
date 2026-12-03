@@ -5,7 +5,7 @@ from threading import Event, Thread
 from ortools.sat.python import cp_model
 from core.data.calendar_utils import month_days
 from validator.quality import score_vector
-from .cascade_model import LinkedModel, previous_with
+from .cascade_model import LinkedModel, previous_with,physical_previous
 from .domain import CODES, CODE_ID, changed_cells
 from .validation import validate_month, validate_repair, short_events, boundary_report
 
@@ -24,10 +24,11 @@ def inspect_candidate(frames, right, flat, options, *, root_fresh=False, direct_
     """Independent full-code checks, including the fixed right frontier."""
     old = {k:c for f in reversed(frames) for k,c in f.data.previous.items()}
     old.update({k:c for f in frames for k,c in f.baseline.items()})
+    physical={k:c for f in frames for k,c in (f.hard_baseline or {}).items()}
     entries=[];boundaries=[];people=set();changed_months=0
     vector=[0,0,0,[0,0],0,0,0,[]]
     for j,f in enumerate(frames):
-        data=previous_with(f.data,flat)
+        data=f.data if f.hard_baseline else physical_previous(f.data,flat,physical)
         codes={k:flat[k] for k in flat if k[1].year==data.year and k[1].month==data.month}
         allowed={d for d in month_days(data.year,data.month) if j or (
             (options.allowed_from is None or d>=options.allowed_from) and
@@ -54,9 +55,10 @@ def inspect_candidate(frames, right, flat, options, *, root_fresh=False, direct_
             changed_months+=int(bool(v[0]))
         q=[list(row) for row in score_vector(report)];vector[7].append(q)
         entry=dict(frame=f,data=data,codes=codes,report=report,metrics=metrics,quality=q)
-        if entries:
+        if entries and not f.hard_baseline:
             last=entries[-1]
-            b=boundary_report(last['data'],last['codes'],data,codes,prefs=f.prefs,work_policy=f.work_policy)
+            left=last['frame'].hard_baseline or last['codes']
+            b=boundary_report(last['data'],left,data,codes,prefs=f.prefs,work_policy=f.work_policy)
             if b['errors']:raise ValueError('Validator từ chối biên trong gói sửa liên kết.')
             boundaries.append(b)
         entries.append(entry)
@@ -64,7 +66,7 @@ def inspect_candidate(frames, right, flat, options, *, root_fresh=False, direct_
     if options.max_changes is not None and vector[0]>options.max_changes:raise ValueError('Vượt tổng số ô cho phép đổi.')
     if right:
         last=entries[-1]
-        b=boundary_report(last['data'],last['codes'],right.fixed_data or right.data,right.baseline,
+        b=boundary_report(last['data'],last['frame'].hard_baseline or last['codes'],right.fixed_data or right.data,right.hard_baseline or right.baseline,
             prefs=right.fixed_prefs,work_policy=right.fixed_policy)
         if b['errors']:raise ValueError('Validator từ chối biên với tháng kế tiếp đang giữ nguyên.')
         boundaries.append(b)
@@ -78,6 +80,18 @@ def _key(metrics,options,active):
     if 'R8' not in options.disabled_layers:
         out.extend(tuple(v[7][j][tier]) for tier in range(9) for j in range(len(active)) if active[j][tier])
     return tuple(out)
+
+
+def _complete_hint(linked,codes,seconds):
+    """Complete derived counters once, rather than repairing a partial hint per goal."""
+    fixed=linked.model.clone();fixed.clear_objective()
+    for key,var in linked.values.items():fixed.add(fixed.get_int_var_from_proto_index(var.index)==CODE_ID[codes[key]])
+    solver=cp_model.CpSolver();solver.parameters.num_search_workers=1;solver.parameters.max_time_in_seconds=max(.01,seconds)
+    status=solver.solve(fixed)
+    if status==cp_model.INFEASIBLE:raise ValueError('REPLAN: valid incumbent does not satisfy its CP expressions.')
+    if status not in (cp_model.OPTIMAL,cp_model.FEASIBLE):return [],None
+    return ([int(solver.value(fixed.get_int_var_from_proto_index(j))) for j in range(len(fixed.proto.variables))],
+        [int(solver.value(term)) for _,term in linked.terms])
 
 
 def solve_cascade(frames, frontier, options, *, root_fresh=False, direct_ids=(), minimum_size=1, emit=lambda *a:None, cancelled=lambda:False, objective_factory=None):
@@ -95,15 +109,26 @@ def solve_cascade(frames, frontier, options, *, root_fresh=False, direct_ids=(),
         # In FAST use a small window first, reserving time to expand on failure.
         end=deadline if size==len(frames) else min(deadline,perf_counter()+max(.2,remaining*.45))
         incumbent=None;layers=[];outcome='UNKNOWN';checked=None;custom_best=None
+        anytime=getattr(objective_factory,'anytime',False);point=None;hint_values=[]
         if objective_factory:
             seed=getattr(objective_factory,'seed',None) or {k:c for f in frames[:size] for k,c in f.baseline.items()}
             try:
                 checked=inspect_candidate(frames[:size],right,seed,options)
+                if hasattr(objective_factory,'accepts_seed') and not objective_factory.accepts_seed(seed):raise ValueError('Seed outside trial resource bounds')
                 incumbent=seed;custom_best=seed
+                if anytime:point=objective_factory.score(seed)
             except ValueError:pass
+        if anytime and incumbent is not None and end-perf_counter()>.2:
+            hint_values,checked_point=_complete_hint(linked,incumbent,min(2,(end-perf_counter())*.1))
+            if checked_point is not None and checked_point!=point:raise ValueError('REPLAN: incumbent objective does not match independent scores.')
         for n,(label,term) in enumerate(linked.terms):
             if cancelled():best.status='CANCELLED';return best
-            if objective_factory and incumbent is not None and n<2 and objective_factory.score(incumbent)[n]==0:
+            if anytime and point is not None:
+                floor=getattr(objective_factory,'lower_bounds',[0]*len(linked.terms))[n]
+                if n<getattr(objective_factory,'start_at',0) or point[n]==floor:
+                    linked.model.add(term<=point[n]);layers.append(dict(layer=label,status='PROVEN_BOUND' if point[n]==floor else 'KEPT',value=point[n],bound=floor));continue
+                linked.model.add(term<=point[n])
+            if not anytime and objective_factory and incumbent is not None and n<2 and objective_factory.score(incumbent)[n]==0:
                 linked.model.add(term==0);layers.append(dict(layer=label,status='ZERO_LOWER_BOUND',value=0,bound=0));continue
             if incumbent is not None and isinstance(term,int):
                 layers.append(dict(layer=label,status='OPTIMAL',value=term,bound=term))
@@ -112,19 +137,33 @@ def solve_cascade(frames, frontier, options, *, root_fresh=False, direct_ids=(),
             if remaining<=.01:break
             linked.model.minimize(term);linked.model.clear_hints()
             hint=incumbent or {k:c for j,f in enumerate(frames[:size]) if j or not root_fresh for k,c in f.baseline.items()}
-            for k,c in hint.items():linked.model.add_hint(linked.values[k],CODE_ID[c])
-            solver=cp_model.CpSolver();solver.parameters.num_search_workers=8
-            solver.parameters.max_time_in_seconds=max(.01,remaining if n==0 else min(remaining,max(2,remaining/(len(linked.terms)-n))))
+            if hint_values:
+                for j,value in enumerate(hint_values):linked.model.add_hint(linked.model.get_int_var_from_proto_index(j),value)
+            else:
+                for k,c in hint.items():
+                    if k in linked.values:linked.model.add_hint(linked.values[k],CODE_ID[c])
+            solver=cp_model.CpSolver();solver.parameters.num_search_workers=getattr(objective_factory,'solver_workers',8)
+            if anytime:
+                solver.parameters.linearization_level=1
+                solver.parameters.cp_model_presolve=False
+                seconds=remaining if incumbent is None else min(remaining,max(.4,remaining/min(6,len(linked.terms)-n)))
+            else:seconds=remaining if n==0 else min(remaining,max(2,remaining/(len(linked.terms)-n)))
+            solver.parameters.max_time_in_seconds=max(.01,seconds)
             stop=Event()
+            solve_end=perf_counter()+max(.01,seconds)
             def watch_cancel():
                 while not stop.wait(.25):
-                    if cancelled():solver.stop_search();return
+                    if cancelled() or anytime and perf_counter()>=solve_end:solver.stop_search();return
             watcher=Thread(target=watch_cancel,daemon=True);watcher.start()
             try:status=solver.solve(linked.model)
             finally:stop.set();watcher.join()
             outcome=solver.status_name(status)
             if status==cp_model.MODEL_INVALID:raise ValueError('Linked MODEL_INVALID: '+solver.solution_info())
             if status not in (cp_model.OPTIMAL,cp_model.FEASIBLE):
+                if anytime and incumbent is not None:
+                    layers.append(dict(layer=label,status=outcome,value=point[n],bound=None))
+                    emit('REPLAN',label,outcome,'giữ cận đã đạt')
+                    continue
                 break
             candidate={k:CODES[solver.value(v)-1] for k,v in linked.values.items()}
             checked=inspect_candidate(frames[:size],right,candidate,options,root_fresh=root_fresh,direct_ids=direct_ids)
@@ -133,8 +172,17 @@ def solve_cascade(frames, frontier, options, *, root_fresh=False, direct_ids=(),
                 actual=objective_factory.score(candidate)
                 expected=[int(solver.value(t)) for _,t in linked.terms]
                 if actual!=expected:raise ValueError('REPLAN: objective không khớp bộ tính độc lập.')
-                if custom_best is None or actual<objective_factory.score(custom_best):custom_best=candidate
-                incumbent=candidate;value=int(solver.value(term));linked.model.add(term==value)
+                if custom_best is None or actual<(point if anytime else objective_factory.score(custom_best)):custom_best=candidate
+                if anytime:
+                    # Later goals may improve an earlier FEASIBLE bound, never
+                    # spend it. A timeout keeps its incumbent and continues.
+                    best_point=actual if custom_best is candidate else point
+                    if point is not None:
+                        for j in range(n):
+                            if best_point[j]<point[j]:linked.model.add(linked.terms[j][1]<=best_point[j])
+                    point=best_point
+                    if custom_best is candidate:hint_values=[int(solver.value(linked.model.get_int_var_from_proto_index(j))) for j in range(len(linked.model.proto.variables))]
+                incumbent=custom_best if anytime else candidate;value=point[n] if anytime else int(solver.value(term));linked.model.add(term<=value if anytime else term==value)
                 layers.append(dict(layer=label,status=outcome,value=value,bound=solver.best_objective_bound))
                 emit('REPLAN',label,outcome,value)
                 continue

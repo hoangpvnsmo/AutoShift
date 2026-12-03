@@ -6,30 +6,17 @@ from uuid import uuid4
 from sqlalchemy import select, delete
 from sqlalchemy.orm import sessionmaker
 from core.data.calendar_utils import month_days
+from core.data.effective_staff import calendar_states
 from core.validation.credit_checks import demand_requirements
 from . import models as m
 from .domain import Conflict, BoundaryConflict, Unsupported, deserialize, history_gaps, now, CODES, LOCAL_TZ
 from .db import bump, revision, audit
-from .repository import require, load_month, codes_for, snapshot, save_version, validation_for
+from .repository import require, load_month, codes_for, snapshot, validation_for
+from .version_service import save_version
 from .validation import validate_month, boundary_report, frozen_cell
 
 
-def row_dict(row):
-    result={c.name: getattr(row, c.name) for c in row.__table__.columns}
-    for key,value in result.items():
-        if isinstance(value,datetime):
-            result[key]=(value if value.tzinfo else value.replace(tzinfo=timezone.utc)).astimezone(LOCAL_TZ)
-    return result
-
-
-def job_dict(job):
-    data=row_dict(job)
-    # Older workers classified every Conflict as STALE. Correct the displayed
-    # classification without rewriting historical job or schedule records.
-    if data['status']=='STALE' and (data.get('error') or '').startswith('Lịch mới gây lỗi biên tháng '):
-        data['status']='BOUNDARY_CONFLICT'
-        data['stage']='Không lưu: lịch mới xung đột với lịch tháng liền kề.'
-    return data
+from .serialization import row_dict,job_dict
 
 
 class Service:
@@ -45,29 +32,34 @@ class Service:
         with self.sessions() as s:
             return [row_dict(x) for x in s.scalars(select(m.PlanningMonth).order_by(m.PlanningMonth.year, m.PlanningMonth.month))]
 
-    def calendar(self, month_id, version_id=None):
+    def calendar(self, month_id, version_id=None, *, input_only=False):
         with self.sessions() as s:
-            month = require(s, m.PlanningMonth, month_id)
-            current_data, prefs = load_month(s, month_id)
-            selected = version_id or month.current_version_id
-            v = require(s, m.ScheduleVersion, selected) if selected else None
-            if v and v.month_id != month_id:
-                raise ValueError('Phiên bản không thuộc tháng.')
-            data = deserialize(require(s, m.InputSnapshot, v.snapshot_id).payload)[0] if v else current_data
-            days = month_days(data.year, data.month)
-            req = s.scalars(select(m.Request).where(m.Request.day.between(days[0], days[-1]),
-                        m.Request.status.notin_(['REJECTED', 'CANCELLED'])).order_by(m.Request.day, m.Request.employee_id)).all()
-            locks = s.scalars(select(m.ScheduleLock).where(m.ScheduleLock.month_id == month_id)).all()
-            return dict(revision=revision(s), month=row_dict(month), days=[dict(date=str(d), day=d.day, weekday=d.weekday(), holiday=d in data.holidays) for d in days],
-                employees=[asdict(e) for e in data.employees], version=row_dict(v) if v else None,
-                assignments=[dict(employee_id=i, day=str(d), code=c) for (i, d), c in codes_for(s, v.id).items()] if v else [],
-                requests=[row_dict(r) for r in req],
-                cancelled_requests=[row_dict(r) for r in s.scalars(select(m.Request).where(m.Request.day.between(days[0],days[-1]),m.Request.status=='CANCELLED'))],
-                preferences=[asdict(p) for p in prefs], locks=[row_dict(l) for l in locks],
-                demands=[dict(day=str(d), shift=k, count=n) for (d, k), n in demand_requirements(data).items()],
-                validation=validation_for(s, v.id) if v else None, history_gaps=len(history_gaps(current_data)),
-                work_credit=data.rules['work_credit'], min_leaders_per_shift=data.rules['min_leaders_per_shift'],
-                versions=[row_dict(x) for x in s.scalars(select(m.ScheduleVersion).where(m.ScheduleVersion.month_id == month_id).order_by(m.ScheduleVersion.created_at.desc()))])
+            return self.calendar_in_session(s,month_id,version_id,input_only=input_only)
+
+    def calendar_in_session(self,s,month_id,version_id=None,*,input_only=False):
+        """A historical view never needs current input validation to succeed."""
+        month = require(s, m.PlanningMonth, month_id)
+        selected = None if input_only else (version_id or month.current_version_id)
+        v = require(s, m.ScheduleVersion, selected) if selected else None
+        if v and v.month_id != month_id:
+            raise ValueError('Phiên bản không thuộc tháng.')
+        data,prefs = deserialize(require(s, m.InputSnapshot, v.snapshot_id).payload) if v else load_month(s,month_id,validate=False)
+        days = month_days(data.year, data.month)
+        req = s.scalars(select(m.Request).where(m.Request.day.between(days[0], days[-1]),
+                    m.Request.status.notin_(['REJECTED', 'CANCELLED'])).order_by(m.Request.day, m.Request.employee_id)).all()
+        locks = s.scalars(select(m.ScheduleLock).where(m.ScheduleLock.month_id == month_id)).all()
+        return dict(revision=revision(s), month=row_dict(month), days=[dict(date=str(d), day=d.day, weekday=d.weekday(), holiday=d in data.holidays) for d in days],
+            employees=[asdict(e) for e in data.employees], version=row_dict(v) if v else None,
+            effective_staff=calendar_states(data),
+            assignments=[dict(employee_id=i, day=str(d), code=c) for (i, d), c in codes_for(s, v.id).items()] if v else [],
+            requests=[row_dict(r) for r in req],
+            cancelled_requests=[row_dict(r) for r in s.scalars(select(m.Request).where(m.Request.day.between(days[0],days[-1]),m.Request.status=='CANCELLED'))],
+            preferences=[asdict(p) for p in prefs], locks=[row_dict(l) for l in locks],
+            demands=[dict(day=str(d), shift=k, count=n) for (d, k), n in demand_requirements(data).items()],
+            validation=validation_for(s, v.id) if v else None, history_gaps=len(history_gaps(data)),
+            validation_scope='SNAPSHOT' if v else 'CURRENT_INPUT',requests_scope='CURRENT_INPUT_OVERLAY',
+            work_credit=data.rules['work_credit'], min_leaders_per_shift=data.rules['min_leaders_per_shift'],
+            versions=[row_dict(x) for x in s.scalars(select(m.ScheduleVersion).where(m.ScheduleVersion.month_id == month_id).order_by(m.ScheduleVersion.created_at.desc()))])
 
     def requests(self):
         with self.sessions() as s:
@@ -165,7 +157,25 @@ class Service:
                     setting = m.MonthlySetting(month_id=mid, employee_id=e.id, position=pos)
                     s.add(setting)
                 setting.name, setting.group, setting.is_leader, setting.target_credit = e.name, e.group, e.is_leader, payload.target_credit
-                s.execute(delete(m.Permission).where(m.Permission.employee_id==e.id, m.Permission.valid_from==days[0], m.Permission.valid_until==days[-1]))
+                # Replace grants inside this month; retain each outside portion.
+                overlapping=list(s.scalars(select(m.Permission).where(m.Permission.employee_id==e.id,
+                    m.Permission.valid_from<=days[-1],(m.Permission.valid_until.is_(None))|(m.Permission.valid_until>=days[0]))))
+                remaining=[]
+                for grant in overlapping:
+                    if grant.valid_from<days[0]:remaining.append((grant.shift,grant.valid_from,days[0]-timedelta(days=1)))
+                    if grant.valid_until is None or grant.valid_until>days[-1]:remaining.append((grant.shift,days[-1]+timedelta(days=1),grant.valid_until))
+                    s.delete(grant)
+                s.flush()
+                # Retained portions may share the existing unique start key.
+                segments={}
+                for shift,first,last in remaining:
+                    key=(shift,first)
+                    if key not in segments or last is None or segments[key] is not None and last>segments[key]:segments[key]=last
+                for (shift,first),last in segments.items():
+                    existing=s.scalar(select(m.Permission).where(m.Permission.employee_id==e.id,m.Permission.shift==shift,m.Permission.valid_from==first))
+                    if existing:
+                        if last is None or existing.valid_until is not None and last>existing.valid_until:existing.valid_until=last
+                    else:s.add(m.Permission(employee_id=e.id,shift=shift,valid_from=first,valid_until=last))
                 s.add_all(m.Permission(employee_id=e.id, shift=k, valid_from=days[0], valid_until=days[-1]) for k in sorted(set(payload.allowed_shifts)))
                 s.flush()
                 load_month(s, mid)
@@ -251,11 +261,15 @@ class Service:
             context=require(s,m.InputSnapshot,v.snapshot_id).payload.get('_context',{})
             if context.get('cascade_job_id'):
                 raise Conflict('Bản nháp thuộc gói sửa liên kết. Duyệt toàn bộ gói trong kết quả Solver để tránh áp dụng một phần.')
+            if v.source=='ANNUAL':
+                raise Conflict('Duyệt toàn bộ kế hoạch năm để giữ V0 nguyên tử, không duyệt từng tháng riêng.')
             month = require(s, m.PlanningMonth, v.month_id)
             if v.status != 'DRAFT':
                 raise Conflict('Phiên bản đã xác nhận là bất biến. Khôi phục/chỉnh sửa bằng phiên bản con mới.')
-            if month.current_version_id != payload.expected_current_version_id or v.input_revision != payload.revision:
+            if month.current_version_id != payload.expected_current_version_id:
                 raise Conflict('Lịch áp dụng hoặc dữ liệu đầu vào đã đổi; chạy/kiểm tra lại bản nháp trước khi duyệt.')
+            from .input_dependencies import assert_versions_current
+            assert_versions_current(s,[v],payload.revision)
             data, prefs = load_month(s, month.id)
             profile = require(s, m.RuleProfile, month.rule_profile_id)
             codes = codes_for(s, v.id)
@@ -283,17 +297,17 @@ class Service:
             audit(s, 'CONFIRM_VERSION', v.id, payload.model_dump(mode='json'))
             return dict(revision=revision(s), version_id=v.id, status=v.status)
 
-    def _check_neighbors(self, s, data, codes):
+    def _check_neighbors(self, s, data, codes, *, excluded_month_ids=()):
         first, *_, last = month_days(data.year, data.month)
         reports = []
         for day, side in ((first-timedelta(days=1), 'left'), (last+timedelta(days=1), 'right')):
             other = s.scalar(select(m.PlanningMonth).where(m.PlanningMonth.year==day.year, m.PlanningMonth.month==day.month))
-            if not other or not other.current_version_id:
+            if not other or other.id in excluded_month_ids or not other.current_version_id:
                 continue
             v = require(s, m.ScheduleVersion, other.current_version_id)
             snap = require(s, m.InputSnapshot, v.snapshot_id)
             od, op = deserialize(snap.payload)
-            from .business import boundary_codes
+            from .schedule_sources import boundary_codes
             oc,_ = boundary_codes(s, other)
             r = boundary_report(od, oc, data, codes, prefs=(), work_policy=None) if side=='left' else boundary_report(data, codes, od, oc, prefs=op, work_policy=snap.work_policy)
             if r['errors']:
@@ -404,6 +418,11 @@ class Service:
                 pending = s.scalars(select(m.Request.id).where(m.Request.day.between(date(months[0].year, months[0].month, 1), month_days(months[0].year, months[0].month)[-1]), m.Request.status=='APPROVED')).all()
                 if not set(pending)<=set(payload.request_ids):
                     raise Conflict('Cần chọn tất cả yêu cầu đã duyệt chưa áp dụng trong tháng để không bỏ yêu cầu bắt buộc.')
+            from .input_dependencies import KEY,capture
+            from .overtime import current_policy
+            prepared={mo.id:(*load_month(s,mo.id),require(s,m.RuleProfile,mo.rule_profile_id).work_policy) for mo in months}
+            dependencies=capture(s,[mo.id for mo in months],prepared=prepared,
+                include_year=payload.mode=='ANNUAL' or payload.mode=='REPAIR' and payload.repair_balance or payload.mode=='FRESH' and current_policy(s)['enabled'])
             snapshots = []
             for month in months:
                 locks = [dict(employee_id=l.employee_id, day=str(l.day)) for l in s.scalars(select(m.ScheduleLock).where(m.ScheduleLock.month_id==month.id))]
@@ -412,7 +431,9 @@ class Service:
                     m.Request.day.between(days[0],days[-1]),m.Request.status=='APPROVED')))
                 context = dict(baseline=baseline if len(months)==1 else None, current_version=month.current_version_id,
                                request_ids=applied_request_ids, locks=locks, options=payload.model_dump(mode='json'))
-                snap = snapshot(s, month.id, context=context)
+                context[KEY]=dependencies
+                data,prefs,policy=prepared[month.id]
+                snap = snapshot(s, month.id, data=data,prefs=prefs,context=context,work_policy=policy)
                 snapshots.append(snap.id)
             balance_context={}
             from .overtime import current_policy
@@ -421,7 +442,7 @@ class Service:
                 balance_context={'repair_balance_context':capture_context(s,months)}
             run = m.SolverRun(id=str(uuid4()), scope_key='workspace', month_id=payload.month_id,
                               annual_plan_id=payload.annual_plan_id, mode=payload.mode, status='QUEUED', revision=revision(s),
-                              options={**payload.model_dump(mode='json'), 'baseline_version_id': baseline,**balance_context}, snapshots=snapshots)
+                              options={**payload.model_dump(mode='json'), 'baseline_version_id': baseline,**balance_context,KEY:dependencies}, snapshots=snapshots)
             s.add(run)
             s.flush()
             audit(s, 'SOLVER_QUEUED', run.id, run.options)

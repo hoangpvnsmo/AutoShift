@@ -13,9 +13,14 @@ from . import models as m
 from .schemas import StrictModel,Revision
 from .db import bump,revision,audit
 from .domain import Conflict,now,deserialize,history_length,LOCAL_TZ
-from .repository import require,load_month,codes_for,snapshot,save_version
-from .services import row_dict
+from .repository import require, load_month, codes_for, snapshot
+from .version_service import save_version
+from .serialization import row_dict
 from .cascade_model import CascadeFrame,previous_with
+from .schedule_sources import current_recovery
+from .cascade import inspect_candidate
+from .repair import RepairOptions
+from datetime import datetime
 from .validation import validate_month,boundary_report
 
 
@@ -58,7 +63,7 @@ def record_initial(s,plan):
 
 
 def prepare(s,plan_id,payload):
-    from .business import boundary_codes,boundary_history
+    from .schedule_sources import boundary_codes,boundary_history
     plan=require(s,m.AnnualPlan,plan_id);months=months_for(s,plan_id)
     if not plan.baseline_frozen or not months or any(not x.baseline_version_id for x in months):
         raise Conflict('Cần kế hoạch V0 đã xác nhận, đầy đủ các tháng trước khi REPLAN.')
@@ -91,7 +96,7 @@ def prepare(s,plan_id,payload):
             data=attach(s,data)
             out.append(dict(month=month,role='LEDGER',data=data,prefs=prefs,version_id=vid,policy=snap.work_policy,locks=[],prefix=[]))
             continue
-        if __import__('autoshift5.reopening',fromlist=['current']).current(s,month.id):
+        if current_recovery(s,month.id):
             raise Conflict(f'Tháng {month.month}/{plan.year} đang mở lại V1; hoàn tất trước khi REPLAN.')
         data,prefs=load_month(s,month.id);rules=deepcopy(data.rules);people={e.id:e for e in data.employees}
         days=month_days(plan.year,month.month);previous=dict(data.previous)
@@ -173,13 +178,17 @@ def enqueue(service,plan_id,payload,trial=True):
             source_revision=latest(s,plan.id).number if latest(s,plan.id) else 0,
             fairness_source='V1 đã duyệt; V0 cho phần kế hoạch chưa chốt. Không lấy V2 tính công bằng.',
             boundary_source='V2 hiện hành cho đuôi hard rules, giữ phần trước ngày hiệu lực.')
+        from .input_dependencies import KEY,capture
+        # Capture existing inputs, never the proposed changes being trialled.
+        dependencies=capture(s,[x['month'].id for x in specs if x['role']!='LEDGER'],include_year=True)
         ids=[]
         for spec in specs:
             context={k:spec[k] for k in ('role','version_id','locks','prefix')}
             context['fair_prefix']=spec.get('fair_prefix',[])
+            context[KEY]=dependencies
             snap=snapshot(s,spec['month'].id,data=spec['data'],prefs=spec['prefs'],context=context,work_policy=spec['policy'])
             ids.append(snap.id)
-        options={**payload.model_dump(mode='json'),'replan_plan_id':plan.id,'source_manifest':manifest(s,plan.id),'as_of':now().isoformat()}
+        options={**payload.model_dump(mode='json'),'replan_plan_id':plan.id,'source_manifest':manifest(s,plan.id),'as_of':now().isoformat(),KEY:dependencies}
         run=m.SolverRun(id=str(uuid4()),scope_key='workspace',annual_plan_id=plan.id,mode='REPLAN',status='QUEUED',revision=revision(s),options=options,snapshots=ids)
         s.add(run);s.flush();audit(s,'REPLAN_QUEUED',run.id,options)
         return row_dict(run)
@@ -210,14 +219,16 @@ def result_codes(s,job):
 
 
 def confirm(service,plan_id,job_id,payload):
-    from .replan_worker import inspect
+    from .cascade import inspect_candidate
     with service.sessions.begin() as s:
         s.execute(update(m.State).where(m.State.id==1).values(revision=m.State.revision))
         job=require(s,m.SolverRun,job_id)
         if job.annual_plan_id!=plan_id or job.mode!='REPLAN':raise ValueError('Job không thuộc REPLAN này.')
         if (job.result or {}).get('revision_id'):return dict(revision=revision(s),revision_id=job.result['revision_id'],already_applied=True)
         if job.status!='SUCCEEDED' or job.cancel_requested:raise Conflict('Chỉ áp dụng REPLAN thành công chưa hủy.')
-        if job.revision!=payload.revision or revision(s)!=payload.revision or manifest(s,plan_id)!=job.options['source_manifest']:raise Conflict('Đầu vào/V0 đã đổi; chạy lại REPLAN.')
+        from .input_dependencies import assert_job_current
+        assert_job_current(s,job,expected_revision=payload.revision)
+        if revision(s)!=payload.revision or manifest(s,plan_id)!=job.options['source_manifest']:raise Conflict('Đầu vào/V0 đã đổi; chạy lại REPLAN.')
         ledger,frames,frontier,original=frames_for(s,job)
         flat=result_codes(s,job)
         entries,_=inspect(frames,frontier,flat,job.options)
@@ -235,10 +246,10 @@ def confirm(service,plan_id,job_id,payload):
             month.baseline_version_id=v.id
             if month.current_version_id==old_base:month.current_version_id=v.id
             from .business import lifecycle
-            lifecycle(s,month.id).v0_id=v.id
+            lifecycle(s,month.id)
             # Apply only the captured future inputs. Past roles/snapshots remain immutable.
             old_profile=require(s,m.RuleProfile,month.rule_profile_id)
-            profile=m.RuleProfile(name='REPLAN '+job.id+' '+str(month.id),revision=1,rules={k:v for k,v in entry['data'].rules.items() if k not in ('overtime','admin_support_permissions')},work_policy=f.work_policy)
+            profile=m.RuleProfile(name='REPLAN '+job.id+' '+str(month.id),revision=1,rules={k:v for k,v in entry['data'].rules.items() if k not in ('overtime','admin_support_permissions','dated_shift_permissions')},work_policy=f.work_policy)
             s.add(profile);s.flush();month.rule_profile_id=profile.id
             for pos,e in enumerate(entry['data'].employees):
                 setting=s.get(m.MonthlySetting,(month.id,e.id))
@@ -258,3 +269,15 @@ def confirm(service,plan_id,job_id,payload):
         job.result={'candidates':candidates,'revision_id':row.id,'confirmed':True}
         audit(s,'REPLAN_APPLIED',row.id,dict(plan_id=plan_id,source_id=source.id,run_id=job.id))
         return dict(revision=revision(s),revision_id=row.id,number=row.number)
+
+
+def options_for(raw):
+    return RepairOptions(as_of=datetime.fromisoformat(raw['as_of']),budget=raw['budget'],
+        allowed_from=date.fromisoformat(raw['effective_date']),mode='OPTIMAL')
+
+
+def inspect(frames,frontier,codes,raw):
+    entries,boundaries,_=inspect_candidate(frames,frontier,codes,options_for(raw))
+    if any(e['report'].hard_pending for e in entries) or any(b['hard_pending'] for b in boundaries):
+        raise ValueError('REPLAN chưa kiểm tra đủ hard rules; bổ sung lịch sử/chính sách trước khi áp dụng.')
+    return entries,boundaries

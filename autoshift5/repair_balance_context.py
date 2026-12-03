@@ -14,13 +14,14 @@ def month_record(data,codes,month_id=None,version_id=None):
     days=month_days(data.year,data.month);requests=request_map(data);standard=standard_credit(data)
     people=[]
     for e in data.employees:
-        if e.group!='SHIFT':continue
-        counts=Counter(codes[e.id,d] for d in days)
         active=[d for d in days if employee_on(data,e,d).group=='SHIFT']
+        if not active:continue
+        counts=Counter(codes[e.id,d] for d in active)
         eligible=sum(requests.get((e.id,d)) not in ('OFF','CT','DT','BKD') for d in active)
         weight=round(1000*eligible*(Fraction(target_credit(data,e),standard) if standard else 1))
+        night_eligible=any(1 in employee_on(data,e,d).allowed_shifts for d in active)
         people.append(dict(id=e.id,name=e.name,shifts=sum(counts[c] for c in ('1','2','3')),night=counts['1'],
-            weight=weight,night_weight=weight if 1 in e.allowed_shifts else 0,night_eligible=1 in e.allowed_shifts,
+            weight=weight,night_weight=weight if night_eligible else 0,night_eligible=night_eligible,
             work_weight=Fraction(len(active)*target_credit(data,e),standard or 1).__str__(),
             converted=sum(cell_minutes(data,codes[e.id,d]) for d in active),fixed_minutes=sum(requests.get((e.id,d)) in ('CT','DT') for d in active)*policy(data)['minutes_per_credit']))
     return dict(year=data.year,month=data.month,month_id=month_id,version_id=version_id,days=len(days),employees=people,
@@ -29,7 +30,7 @@ def month_record(data,codes,month_id=None,version_id=None):
 
 def capture_context(s,months):
     years={month.year for month in months};records=[]
-    from .business import ledger_versions
+    from .schedule_sources import ledger_versions
     if any(s.get(m.BusinessSchedule,month.id) for month in months):
         for year in years:
             active=min(x.month for x in months if x.year==year)
@@ -75,6 +76,6 @@ def right_frame(s,data):
     month=s.scalar(select(m.PlanningMonth).where(m.PlanningMonth.year==day.year,m.PlanningMonth.month==day.month))
     if not month or not month.current_version_id:return None
     v=s.get(m.ScheduleVersion,month.current_version_id);snap=s.get(m.InputSnapshot,v.snapshot_id);fd,fp=deserialize(snap.payload)
-    from .business import boundary_codes
+    from .schedule_sources import boundary_codes
     boundary,_=boundary_codes(s,month)
     return CascadeFrame(month.id,fd,fp,boundary,v.id,status=v.status,fixed_data=fd,fixed_prefs=fp,fixed_policy=snap.work_policy)
