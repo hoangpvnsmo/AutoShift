@@ -88,7 +88,13 @@ Tổng công năm dùng V1 đã chốt + V0 hiện hành cho phần còn lại. 
 
 ## REPLAN
 
-Thứ tự: hard rules → công vượt → ADMIN → công quy đổi năm nếu bật → cân tổng ca/công, từng loại ca, cuối tuần/lễ theo mức tham gia → E01–E06 đang bật → ô đổi → người khác ảnh hưởng → giữ tháng gần. Phần quá khứ/V1 đã chốt là ledger cố định; V2 chỉ làm biên/prefix vật lý. Giảm số ô là sau cân bằng để không dồn tải vào vài người.
+Thứ tự: hard rules → công vượt theo chuẩn tháng → ADMIN → công quy đổi năm nếu bật → tổng ca/công năm theo mức tham gia → tổng công và tổng ca từng tháng → từng loại ca, cuối tuần/lễ năm → E01–E06 đang bật → ô đổi → người khác ảnh hưởng → giữ tháng gần. Phần quá khứ/V1 đã chốt là ledger cố định; V2 chỉ làm biên/prefix vật lý. Giảm số ô là sau cân bằng để không dồn tải vào vài người.
+
+Công vượt của một người/tháng là `max(0, công cơ bản tháng − công chuẩn cá nhân tháng)`. Công chuẩn giữ cách tính hiện tại (ngày làm việc sau khi trừ cuối tuần, ngày lễ và cấu hình cá nhân); V0 chỉ là lịch tham chiếu để tính số ô đổi. Công quy đổi thêm giờ không thay công cơ bản trong phép tính công vượt.
+
+Cân tháng so sánh những người SHIFT có cùng nhóm quyền ca, theo ngày tham gia và tỷ lệ công chuẩn. OFF/BKD giảm khả năng nhận công; CT/ĐT vẫn có công nhưng giảm khả năng nhận ca trực. Mỗi chỉ tiêu ưu tiên giảm lệch lớn nhất rồi tổng lệch so với phần phân bổ theo trọng số; lệch tháng tính theo phần trăm một công/ca để các tháng có thang đo chung. Không bắt các tháng có biến động hoặc đăng ký khác nhau phải có số ca bằng hệt nhau.
+
+REPLAN dùng mô hình hard rules liên kết của CASCADE: thử giữ ca SHIFT cũ để tìm nghiệm gần V0 và không tăng nguồn lực; nếu không được thì mở phạm vi, cho phép ADMIN hợp lệ khi cần. Bước chuyển/đổi ca của YEAR BALANCE cân nhanh bằng bộ đếm cập nhật, sau đó CP-SAT cải thiện các cửa sổ tháng có biên cố định. Cân năm/tháng chạy trước chất lượng chi tiết; các cận đã đạt luôn được bảo vệ. Không gọi FRESH, không tạo lõi Solver hoặc bảng dữ liệu mới. Khi hết thời gian/UNKNOWN, giữ nghiệm hợp lệ và ghi rõ tầng chưa chứng minh tối ưu; không coi đó là chứng nhận tối ưu toàn năm.
 
 Thay đổi bắt buộc do rút quyền/rút người và thay đổi bổ sung được gắn nhãn riêng khi review. Lý do, ngày hiệu lực, snapshot/run nguồn và đầy đủ tham chiếu lịch năm được lưu khi xác nhận. Chạy thử/hủy không tạo revision chính thức. `replan_objectives.py` tạo biểu thức và tính lại độc lập; CASCADE vẫn là vòng Solver.
 

@@ -64,7 +64,8 @@ def register(app,service,manager):
                     before=[dict(employee_id=i,day=str(d),code=original.get((i,d),'OFF')) for i,d in codes]))
             return dict(job=row_dict(job),months=rows,before=objective.report(before),after=objective.report(flat),
                 fairness_source='V1 đã duyệt và V0 cho phần chưa thực hiện; V2 chỉ dùng biên hard rules.',
-                objective_order='Công vượt → ADMIN → '+('công quy đổi năm → ' if objective.converted.enabled else '')+'cân ca/công năm theo thời gian tham gia → loại ca/cuối tuần/lễ → E01–E06 → số ô đổi → người khác bị ảnh hưởng → giữ tháng gần.')
+                optimization=(job.result or {}).get('proof',{}),
+                objective_order='Công vượt theo chuẩn tháng → ADMIN → '+('công quy đổi năm → ' if objective.converted.enabled else '')+'tổng ca/công năm theo thời gian tham gia → tổng ca/công từng tháng → loại ca/cuối tuần/lễ → E01–E06 → số ô đổi → người khác bị ảnh hưởng → giữ tháng gần.')
 
     @app.post('/api/annual-plans/{plan_id}/replan/{job_id}/confirm')
     def confirm(plan_id:int,job_id:str,payload:Revision):return r.confirm(service,plan_id,job_id,payload)

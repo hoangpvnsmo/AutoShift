@@ -88,7 +88,7 @@ flowchart TD
  B --> C[Preview phạm vi, giữ quá khứ và V1/V2]
  C --> D[V0 hiện hành làm nền; V1 làm ledger]
  D --> E[Đuôi V2 trước hiệu lực làm biên]
- E --> F[REPAIR + CASCADE + objective cân năm]
+ E --> F[CASCADE + YEAR BALANCE: cân năm và từng tháng]
  F --> G[Chạy thử, so trước/sau và ô bắt buộc/phụ thêm]
  G --> H{Xác nhận áp dụng?}
  H -- Không --> I[Không tạo revision chính thức]

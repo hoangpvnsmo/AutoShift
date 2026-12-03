@@ -17,10 +17,11 @@ from .year_metrics import YearMetrics, SHIFT, ONE
 
 
 class ExchangeSearch:
-    def __init__(self,context,options):
+    def __init__(self,context,options,*,score=None):
         self.context=context;self.options=options;self.codes=dict(context.original)
         self.rows,self.monthly,self.full,self.resource=context.counts(self.codes)
-        self.changed=0;self.key=context.score(self.rows,self.monthly,self.resource)
+        self.scorer=score or context.score
+        self.changed=0;self.key=self.scorer(self.rows,self.monthly,self.resource,0)
         self.initial_resource=self.resource;self.modifiable=set();self.attempts=0;self.accepted=0
         for j,f in enumerate(context.frames):
             days=month_days(f.data.year,f.data.month)
@@ -79,7 +80,7 @@ class ExchangeSearch:
             value=ctx.full(n,self.codes,changes);full[n]=value
             rows[ctx.events[n][0]]['full_weekends']+=value-self.full[n]
         if sum(row['full_weekends'] for row in rows.values())<ctx.full_floor:return None
-        key=ctx.score(rows,monthly,resource,changed)
+        key=self.scorer(rows,monthly,resource,changed)
         if key>=self.key:return None
         return key,rows,monthly,full,resource,changed
 
